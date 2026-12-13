@@ -460,32 +460,37 @@ verify:substrate-deny:
     # The second entry is pulled, and written only by a pipeline that
     # changes the fixture's lock (QUI-2638). Its key is a hash of that
     # lock, so a run on an unchanged lock restores everything the next
-    # one needs and has nothing new to save. Left at the default pull-push it archived and uploaded both
-    # directories again after every cache hit, and on the hoare runner
-    # that upload twice hung until the 20m timeout after cargo-deny had
-    # already passed (jobs 18730463705 on `dev`, 18767507594 on `main`).
-    # Why the cache store hangs is QUI-2493; this only stops the job
-    # asking it for an upload it does not need.
+    # one needs and has nothing new to save. Left at the default
+    # pull-push it archived and uploaded both directories again after
+    # every cache hit, and on the hoare runner that upload twice hung
+    # until the 20m timeout after cargo-deny had already passed (jobs
+    # 18730463705 on `dev`, 18767507594 on `main`). Why the cache store
+    # hangs is QUI-2493; this only stops the job asking it for an
+    # upload it does not need.
     #
     # The writer rule is `changes:` on the lock, on a protected ref or a
     # merge request. A branch name alone would not do: both hung jobs
     # were cache hits on `dev` and `main` pushes. On a push `changes:`
     # compares with the previous push, so the push that lands a new lock
-    # on `dev`, `main` or a release branch writes its entry. Merge
-    # requests need a writer of their own because the project keeps
-    # separate caches for protected and unprotected refs: there
-    # `changes:` compares with the merge base, so each pipeline of a
-    # merge request that touches the lock writes the unprotected entry
-    # that later merge requests on the same lock read. A branch pipeline
+    # on `dev`, `main` or a release branch writes its entry. In a merge
+    # request it compares with the merge base, so the merge request that
+    # changes the lock writes the new entry before it merges. Merge
+    # request jobs here read and write the same `-protected` entry as
+    # `dev` and `main` (job 18846864861), so that is the entry the
+    # target branch restores once the merge lands. A branch pipeline
     # with no merge request never writes.
     #
-    # What this gives up: an entry is written once per key, by whichever
-    # runner the writing job landed on. If that upload fails, or a later
-    # job lands on a runner with a different cache store, the job runs
-    # cold (the download the timeout above is sized for) until the lock
-    # next changes. To write it again by hand, run a pipeline on the
+    # What this gives up: the rule cannot see whether the entry already
+    # exists, so every pipeline that matches it uploads again, including
+    # each later pipeline of a merge request that changes the lock and a
+    # retry of the push that lands it. Otherwise the entry stays as the
+    # first writer left it. If that upload fails, or a later job lands
+    # on a runner with a different cache store, the job runs cold (the
+    # download the timeout above is sized for) until the lock next
+    # changes. To write it again by hand, run a pipeline on a protected
     # branch from the web UI: `changes:` is always true off a push or
-    # merge-request event, so the writer rule matches.
+    # merge-request event, so the writer rule matches. On an unprotected
+    # branch its `if` fails and the job only pulls.
     cache:
         - key:
               files:
