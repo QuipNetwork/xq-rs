@@ -4616,6 +4616,62 @@ fn equality_family_rejects_a_vec_named_as_its_model_register() {
 }
 
 #[test]
+fn equality_family_reports_an_unset_operand_as_a_register_type_error() {
+    // An unset operand register is a type fault naming that register, not
+    // the `UnsetRegister` fault other `vec<int>` readers raise.
+    let (model, indices, coeffs) = (Register(0), Register(1), Register(2));
+    for instr in equality_family(model, indices, coeffs) {
+        let err = run_err(|b| {
+            b.emit_push(4).emit_bqmx(model);
+            emit_vec_int(b, coeffs, &[1, 1]);
+            b.emit_push(1).emit_push(1).emit(instr).emit_halt();
+        });
+        assert!(
+            matches!(
+                err,
+                Error::RegisterType {
+                    reg: 1,
+                    expected: "vec<int>",
+                    got: "unset"
+                }
+            ),
+            "{} with unset indices: got {err:?}",
+            instr.mnemonic()
+        );
+    }
+    for instr in [
+        Instruction::Equality {
+            model,
+            indices,
+            coeffs,
+        },
+        Instruction::AtLeastW {
+            model,
+            indices,
+            coeffs,
+        },
+    ] {
+        let err = run_err(|b| {
+            b.emit_push(4).emit_bqmx(model);
+            emit_vec_int(b, indices, &[0, 1]);
+            b.emit_push(1).emit_push(1).emit(instr).emit_halt();
+        });
+        assert!(
+            matches!(
+                err,
+                Error::RegisterType {
+                    reg: 2,
+                    expected: "vec<int>",
+                    got: "unset"
+                }
+            ),
+            "{} with unset coeffs: got {err:?}",
+            instr.mnemonic()
+        );
+    }
+}
+
+#[test]
 fn equality_and_atleastw_accept_one_register_as_indices_and_coeffs() {
     // Naming one register twice reads it twice: the result is the one two
     // registers holding the same vec give.

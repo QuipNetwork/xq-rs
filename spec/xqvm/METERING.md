@@ -387,13 +387,14 @@ names it explicitly at each site.
 
 ## Known Slack: `EQUALITY` and the `ATLEAST` Family
 
-`EQUALITY`, `ATLEAST`, and `ATLEASTW` each read the contents of their
-`indices` register (and, for `EQUALITY` and `ATLEASTW`, the `coeffs`
-register too) above the point where `equality_expansion_steps` is charged,
-in order to validate vector lengths and compute the model growth the
-expansion will require: `EQUALITY` scans `indices` for its largest element
-and `ATLEASTW` sums `coeffs`. Each read is O(n) in the number of indices;
-the charge that follows prices the O(n^2) expansion.
+`EQUALITY`, `ATLEAST`, and `ATLEASTW` each read their operand registers
+above the point where `equality_expansion_steps` is charged, in order to
+validate vector lengths and compute the model growth the expansion will
+require. All three take the length of `indices` (and `EQUALITY` and
+`ATLEASTW` the length of `coeffs`); beyond that, `EQUALITY` scans `indices`
+for its largest element and `ATLEASTW` sums `coeffs`. Each of those two
+reads is O(n) in the number of indices; the charge that follows prices the
+O(n^2) expansion.
 
 This means up to O(n) element reads happen before the step charge lands,
 uncharged by `equality_expansion_steps` (which prices the expansion, not
