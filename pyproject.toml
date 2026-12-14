@@ -111,12 +111,11 @@ strip = true
 # crates it links (`cargo tree -p xqffi`), plus the readme metadata.
 # `make check-cache-keys` fails when the build reads a workspace file no
 # entry here matches. Python sources need no key: the install is
-# editable, so an edit is live. uv
-# compares modification times, not content: a tool that restores an old
-# mtime over new content (`cp -p`, `rsync -t`) defeats it. The built
-# xqffi/xqffi.*.so is deliberately not a key: the build rewrites it, so
-# every sync would rebuild. scripts/ensure-xqffi.sh covers a deleted
-# extension.
+# editable, so an edit is live. uv compares modification times, not
+# content: a tool that restores an old mtime over new content (`cp -p`,
+# `rsync -t`) defeats it. The built xqffi/xqffi.*.so is deliberately not a
+# key: the build rewrites it, so every sync would rebuild.
+# scripts/ensure-xqffi.sh covers a deleted extension.
 #
 # `exclude-newer-package` exempts certifi from any `exclude-newer` cooldown a
 # machine sets in its own uv config, as the macOS Metal runner does. The quip

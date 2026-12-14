@@ -220,6 +220,28 @@ def test_a_bare_string_key_is_a_file_key(tmp_path: Path) -> None:
     assert guard.covered_files(root, ["Cargo.lock"]) == {str(root / "Cargo.lock")}
 
 
+def test_a_key_naming_a_directory_covers_nothing(tmp_path: Path) -> None:
+    """uv skips a `file` key that matches a directory, so it watches nothing there."""
+    root = _project(tmp_path, [])
+    assert guard.covered_files(root, [{"file": "xqvm/src"}]) == set()
+    assert guard.covered_files(root, [{"file": "xqvm/*"}]) == {
+        str(root / "xqvm/build.rs"),
+        str(root / "xqvm/opcodes.yaml"),
+        str(root / "xqvm/Cargo.toml"),
+    }
+
+
+def test_a_glob_does_not_descend_a_symlinked_directory(tmp_path: Path) -> None:
+    """uv's glob walk resolves a symlink at the leaf only; a literal path is followed through one."""
+    root = _project(tmp_path, [])
+    shared = root / "shared"
+    shared.mkdir()
+    (shared / "helper.rs").write_text("", encoding="utf-8")
+    _link_directory(root / "xqffi/src/linked", shared)
+    assert str(shared / "helper.rs") not in guard.covered_files(root, [{"file": "xqffi/src/**/*.rs"}])
+    assert guard.covered_files(root, [{"file": "xqffi/src/linked/helper.rs"}]) == {str(shared / "helper.rs")}
+
+
 def test_keys_that_track_no_file_cover_nothing(tmp_path: Path) -> None:
     root = _project(tmp_path, [])
     keys = [{"dir": "xqvm/src"}, {"env": "CC"}, {"git": {"commit": True}}]
@@ -238,6 +260,24 @@ def test_paths_outside_the_root_and_under_target_are_not_candidates(tmp_path: Pa
 def test_a_relative_input_is_taken_from_the_root(tmp_path: Path) -> None:
     root = _project(tmp_path, [])
     assert guard.uncovered(root, root / "target", ["xqvm/build.rs"], set()) == ["xqvm/build.rs"]
+
+
+def test_a_directory_input_needs_every_file_below_it_covered(tmp_path: Path) -> None:
+    """`rerun-if-changed=<dir>` makes cargo scan the directory recursively."""
+    root = _project(tmp_path, [])
+    for name in ("assets/a.txt", "assets/deep/b.txt"):
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text("", encoding="utf-8")
+    target = root / "target"
+    # A key naming the directory itself is the wrong fix, and it does not pass.
+    wrong = guard.covered_files(root, [{"file": "assets"}])
+    assert guard.uncovered(root, target, ["assets"], wrong) == ["assets/a.txt", "assets/deep/b.txt"]
+    # A glob over the files below it is the right one.
+    right = guard.covered_files(root, [{"file": "assets/**/*"}])
+    assert guard.uncovered(root, target, ["assets"], right) == []
+    # One file left out is named.
+    partial = guard.covered_files(root, [{"file": "assets/*.txt"}])
+    assert guard.uncovered(root, target, ["assets"], partial) == ["assets/deep/b.txt"]
 
 
 def test_a_symlinked_root_agrees_with_real_paths(tmp_path: Path) -> None:

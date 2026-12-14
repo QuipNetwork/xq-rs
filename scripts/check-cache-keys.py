@@ -40,14 +40,24 @@
 #
 # Paths outside the repository (the registry, the toolchain) and under the
 # cargo target directory (a build script's generated output) are not inputs
-# a key could track, and are dropped.
+# a key could track, and are dropped. A directory input, which a build
+# script's `rerun-if-changed=<dir>` puts in dep-info, stands for every file
+# below it, since cargo scans it recursively; each of those files needs a key.
 #
 # Keys are matched the way uv applies them: each `file` key is a path or a
 # glob relative to the project directory, expanded against the files on
-# disk. A `dir` key tracks only whether a directory exists, and `git` and
-# `env` keys track no file, so none of those covers an input. Both sides go
-# through `realpath` first, so a checkout reached through a symlink agrees
-# with the absolute paths cargo writes.
+# disk. uv skips a match that is not a regular file, so a key naming a
+# directory covers nothing, and its glob walk does not descend a symlinked
+# directory, so neither does this check's. A `dir` key tracks only whether a
+# directory exists, and `git` and `env` keys track no file, so none of those
+# covers an input. Both sides go through `realpath` first, so a checkout
+# reached through a symlink agrees with the absolute paths cargo writes.
+#
+# A known limit: a build script that declares no `rerun-if-changed` reads
+# files dep-info does not name. Cargo reruns such a script on any change in
+# its package, but this check sees only the script itself. Every build
+# script in the workspace declares what it reads (xqvm/build.rs names
+# opcodes.yaml); one that does not would need its inputs keyed by hand.
 #
 # Completeness only: a key that matches no build input is not reported
 # (pyproject.toml and xquad/README.md are metadata inputs cargo never sees).
@@ -66,7 +76,7 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -142,8 +152,26 @@ def metadata_inputs(metadata: dict[str, Any], package: str = PACKAGE) -> list[Pa
     return [workspace_root / "Cargo.toml", workspace_root / "Cargo.lock", *manifests]
 
 
+def _matched_files(root: Path, pattern: str) -> Iterator[str]:
+    """Yield the real path of each regular file `pattern` matches under `root`, as uv finds them.
+
+    uv skips a match that is not a regular file. A literal path is followed
+    through any symlink; a glob walk does not descend a symlinked directory,
+    though a symlink at the leaf still resolves. `glob.glob` descends them,
+    so such matches are dropped here.
+    """
+
+    is_glob = glob.escape(pattern) != pattern
+    for match in glob.glob(pattern, root_dir=root, recursive=True, include_hidden=True):
+        if not (root / match).is_file():
+            continue
+        if is_glob and any((root / parent).is_symlink() for parent in Path(match).parents):
+            continue
+        yield os.path.realpath(root / match)
+
+
 def covered_files(root: Path, cache_keys: Iterable[Any]) -> set[str]:
-    """Return the real path of every file under `root` a `file` key matches.
+    """Return the real path of every regular file under `root` a `file` key matches.
 
     A key is a table with a `file` entry or a bare string, which uv reads
     as the same thing. Other kinds of key are ignored.
@@ -152,31 +180,38 @@ def covered_files(root: Path, cache_keys: Iterable[Any]) -> set[str]:
     covered: set[str] = set()
     for key in cache_keys:
         pattern = key.get("file") if isinstance(key, dict) else key
-        if not isinstance(pattern, str):
-            continue
-        covered.update(
-            os.path.realpath(root / match)
-            for match in glob.glob(pattern, root_dir=root, recursive=True, include_hidden=True)
-        )
+        if isinstance(pattern, str):
+            covered.update(_matched_files(root, pattern))
     return covered
 
 
-def uncovered(root: Path, target_dir: Path, inputs: Iterable[str | Path], covered: set[str]) -> list[str]:
-    """Return, relative to `root`, the inputs inside the repository no key covers.
+def _input_files(path: Path) -> Iterator[Path]:
+    """Yield `path`, or for a directory the real path of every file below it, as cargo scans it."""
 
-    A relative input is taken from `root`. Inputs outside `root` or under
-    `target_dir` are not candidates.
+    if not path.is_dir():
+        yield path
+        return
+    for directory, _, files in os.walk(path):
+        yield from (Path(os.path.realpath(Path(directory) / name)) for name in files)
+
+
+def uncovered(root: Path, target_dir: Path, inputs: Iterable[str | Path], covered: set[str]) -> list[str]:
+    """Return, relative to `root`, the input files inside the repository no key covers.
+
+    A relative input is taken from `root`, and a directory input stands for
+    every file below it. Files outside `root` or under `target_dir` are not
+    candidates.
     """
 
     real_root = Path(os.path.realpath(root))
     real_target = Path(os.path.realpath(target_dir))
     missing: set[str] = set()
     for item in inputs:
-        real = Path(os.path.realpath(root / item))
-        if not real.is_relative_to(real_root) or real.is_relative_to(real_target):
-            continue
-        if str(real) not in covered:
-            missing.add(real.relative_to(real_root).as_posix())
+        for real in _input_files(Path(os.path.realpath(root / item))):
+            if not real.is_relative_to(real_root) or real.is_relative_to(real_target):
+                continue
+            if str(real) not in covered:
+                missing.add(real.relative_to(real_root).as_posix())
     return sorted(missing)
 
 
