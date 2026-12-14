@@ -44,12 +44,26 @@
 # workload of Visual Studio Build Tools), which rustc links with, and
 # curl.exe, which Windows has carried since Windows 10 1803.
 #
-# A tool already on PATH is used as it is: uv when its version matches the
-# pin, rustup whenever it is present. A missing tool is downloaded into
-# .windows-tools\ at the repository root (gitignored). rustup-init then
-# installs its proxies into CARGO_HOME (the CI job points that inside the
-# build directory) and the toolchain into RUSTUP_HOME, which defaults to
+# By default a tool already on PATH is used as it is: uv when its version
+# matches the pin, rustup whenever it is present, %USERPROFILE%\.cargo\bin
+# included. A missing tool is downloaded into .windows-tools\ at the
+# repository root (gitignored). rustup-init then installs its proxies into
+# CARGO_HOME and the toolchain into RUSTUP_HOME, which defaults to
 # %USERPROFILE%\.rustup. PATH changes last only as long as this process.
+#
+# XQUAD_WINDOWS_BUILD_DIR_TOOLS=1, which the test:windows job sets, runs
+# only tools from the build directory instead. `hopper` is a persistent
+# machine whose runner account also runs merge request code, so anything
+# a job leaves in that account's profile would run in the next job,
+# protected refs and tags included (QUI-2713). In this mode the script:
+#
+#   * requires CARGO_HOME inside the repository and puts RUSTUP_HOME in
+#     .windows-tools\rustup;
+#   * drops every PATH entry under %USERPROFILE%;
+#   * always downloads the pinned uv, and installs rustup into CARGO_HOME
+#     unless CARGO_HOME already holds it, ignoring a host install;
+#   * fails unless uv, rustup, cargo and rustc resolve inside the
+#     repository.
 #
 # Everything is x86_64, including on a Windows on Arm machine: dimod and
 # dwave-samplers publish no win_arm64 wheels, so x64 Python under emulation is
@@ -75,6 +89,8 @@ $ProgressPreference = 'SilentlyContinue'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 $ToolsDir = Join-Path $RepoRoot '.windows-tools'
+# Set by the test:windows job; see the header.
+$BuildDirTools = $env:XQUAD_WINDOWS_BUILD_DIR_TOOLS -eq '1'
 
 # The `make test-py` selection (Makefile, test-py target).
 $StandardPaths = @('xqcp/tests', 'xqsa/tests', 'xquad/tests', 'scripts/tests')
@@ -116,6 +132,27 @@ function Save-Download {
     Invoke-Native 'curl.exe' @('-fsSL', '--retry', '3', '-o', $OutFile, $Uri)
 }
 
+# True when $Path is $RepoRoot or below it.
+function Test-InRepo {
+    param([Parameter(Mandatory = $true)][string]$Path)
+    $full = [System.IO.Path]::GetFullPath($Path).TrimEnd('\')
+    $root = $RepoRoot.TrimEnd('\')
+    ($full -eq $root) -or $full.StartsWith("$root\", [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+# In build-directory mode, fail unless $Command resolves inside the repository.
+function Assert-BuildDirTool {
+    param([Parameter(Mandatory = $true)][string]$Command)
+    $found = Get-Command $Command -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $found) {
+        throw "'$Command' is not on PATH"
+    }
+    if (-not (Test-InRepo $found.Source)) {
+        throw "'$Command' resolves to $($found.Source), outside $RepoRoot"
+    }
+    Write-Host "$Command -> $($found.Source)"
+}
+
 function Write-Section {
     param([Parameter(Mandatory = $true)][string]$Title)
     Write-Host ''
@@ -123,6 +160,30 @@ function Write-Section {
 }
 
 New-Item -ItemType Directory -Force -Path $ToolsDir | Out-Null
+
+if ($BuildDirTools) {
+    Write-Section 'Tools from the build directory only (XQUAD_WINDOWS_BUILD_DIR_TOOLS=1)'
+    if (-not $env:CARGO_HOME -or -not (Test-InRepo $env:CARGO_HOME)) {
+        throw "XQUAD_WINDOWS_BUILD_DIR_TOOLS=1 needs CARGO_HOME inside $RepoRoot, not '$env:CARGO_HOME'"
+    }
+    $env:RUSTUP_HOME = Join-Path $ToolsDir 'rustup'
+    Write-Host "CARGO_HOME=$env:CARGO_HOME"
+    Write-Host "RUSTUP_HOME=$env:RUSTUP_HOME"
+    $userProfile = $env:USERPROFILE.TrimEnd('\')
+    $kept = @()
+    foreach ($entry in ($env:Path -split ';')) {
+        if (-not $entry) {
+            continue
+        }
+        $trimmed = $entry.TrimEnd('\')
+        if (($trimmed -eq $userProfile) -or $trimmed.StartsWith("$userProfile\", [System.StringComparison]::OrdinalIgnoreCase)) {
+            Write-Host "dropped from PATH: $entry"
+        } else {
+            $kept += $entry
+        }
+    }
+    $env:Path = $kept -join ';'
+}
 
 Write-Section 'uv'
 $pin = Select-String -Path (Join-Path $RepoRoot 'Makefile') -Pattern '^UV_VERSION\s*:=\s*(\S+)' |
@@ -132,7 +193,7 @@ if (-not $pin) {
 }
 $UvVersion = $pin.Matches[0].Groups[1].Value
 $haveUv = $null
-if (Get-Command uv -ErrorAction SilentlyContinue) {
+if (-not $BuildDirTools -and (Get-Command uv -ErrorAction SilentlyContinue)) {
     # `uv --version` prints "uv <version> (<commit> <date>)".
     $haveUv = ((& uv --version) -split ' ')[1]
 }
@@ -150,6 +211,9 @@ if ($haveUv -ne $UvVersion) {
     }
     $env:Path = "$($uvExe.DirectoryName);$env:Path"
 }
+if ($BuildDirTools) {
+    Assert-BuildDirTool 'uv'
+}
 Invoke-Native 'uv' @('--version')
 
 Write-Section 'Python 3.13'
@@ -159,12 +223,20 @@ if (-not $env:UV_PYTHON) {
 Invoke-Native 'uv' @('python', 'install', $env:UV_PYTHON)
 
 Write-Section 'Rust toolchain (rust-toolchain.toml)'
-# Host rustup first, then CARGO_HOME, the order `.fragments: rust-toolchain`
-# in .gitlab/ci/setup.yml uses and for the same reason: a cache-restored proxy
-# must not shadow a working host install.
-$cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
-$env:Path = "$(Join-Path $env:USERPROFILE '.cargo\bin');$(Join-Path $cargoHome 'bin');$env:Path"
-if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
+if ($BuildDirTools) {
+    # Only the build directory's CARGO_HOME, checked above, and rustup only
+    # when that CARGO_HOME holds it: a rustup elsewhere on PATH is the host's.
+    $env:Path = "$(Join-Path $env:CARGO_HOME 'bin');$env:Path"
+    $haveRustup = Test-Path (Join-Path $env:CARGO_HOME 'bin\rustup.exe')
+} else {
+    # Host rustup first, then CARGO_HOME, the order `.fragments:
+    # rust-toolchain` in .gitlab/ci/setup.yml uses and for the same reason: a
+    # cache-restored proxy must not shadow a working host install.
+    $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
+    $env:Path = "$(Join-Path $env:USERPROFILE '.cargo\bin');$(Join-Path $cargoHome 'bin');$env:Path"
+    $haveRustup = [bool](Get-Command rustup -ErrorAction SilentlyContinue)
+}
+if (-not $haveRustup) {
     $init = Join-Path $ToolsDir 'rustup-init.exe'
     Save-Download 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe' $init
     Invoke-Native $init @('-y', '--no-modify-path', '--profile', 'minimal', '--default-toolchain', 'none')
@@ -174,6 +246,20 @@ if (-not (Get-Command rustup -ErrorAction SilentlyContinue)) {
 # --no-self-update: a host's own rustup is its owner's to upgrade, and a
 # self-update relinks every proxy in its bin directory.
 Invoke-Native 'rustup' @('toolchain', 'install', '--no-self-update')
+if ($BuildDirTools) {
+    # cargo and rustc are rustup proxies; `rustup which` names the binary
+    # each one forwards to, which has to be in RUSTUP_HOME.
+    foreach ($tool in @('rustup', 'cargo', 'rustc')) {
+        Assert-BuildDirTool $tool
+    }
+    foreach ($tool in @('cargo', 'rustc')) {
+        $target = (& rustup which $tool).Trim()
+        if (-not (Test-InRepo $target)) {
+            throw "rustup resolves $tool to $target, outside $RepoRoot"
+        }
+        Write-Host "$tool runs $target"
+    }
+}
 Invoke-Native 'rustc' @('--version', '--verbose')
 Invoke-Native 'cargo' @('--version')
 

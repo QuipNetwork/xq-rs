@@ -417,13 +417,37 @@ test:substrate:
 # even with the extra installed. There are no Windows wheels of xqffi or
 # quip-signer, so both compile from source here.
 #
-# UV_PYTHON_PREFERENCE=only-managed keeps uv off any Python the host
-# carries (the runner puts a venv of its own on PATH), and
-# UV_PYTHON_INSTALL_DIR puts the one uv downloads inside the build
-# directory. With the root CARGO_HOME that leaves one thing written
-# outside it: the toolchain rustup installs under the runner account's
-# own .rustup when the host has no rustup, as hardware:metal does on a
-# Mac. The script gives pytest a throwaway home and deletes it.
+# `hopper` takes merge request pipelines and protected-ref and tag
+# pipelines on the same persistent machine and the same runner account,
+# so a merge request's code can leave something behind for a later
+# protected job (QUI-2713). The job narrows what a protected run takes
+# from the host to what it cannot avoid taking:
+#
+#   * XQUAD_WINDOWS_BUILD_DIR_TOOLS=1 makes the script run only tools it
+#     fetches into the build directory: the pinned uv, rustup-init, and
+#     the toolchain, with CARGO_HOME (the root one) and RUSTUP_HOME both
+#     inside the checkout. It ignores a uv or rustup the host carries,
+#     drops every PATH entry under the runner account's profile (where a
+#     job could plant a cargo.exe), and fails unless uv, rustup, cargo
+#     and rustc resolve inside the checkout. The runner's `git clean`
+#     empties all of it, so every run downloads the toolchain again
+#     (a minute or two) instead of trusting one a previous job left.
+#     A contributor running the script by hand keeps their host rustup.
+#   * UV_PYTHON_PREFERENCE=only-managed keeps uv off any Python the host
+#     carries (the runner puts a venv of its own on PATH), and
+#     UV_PYTHON_INSTALL_DIR and UV_CACHE_DIR keep what uv writes inside
+#     the build directory. The script gives pytest a throwaway home and
+#     deletes it.
+#   * Protected refs and tags never restore the cache; see the cache
+#     comment below.
+#
+# What the YAML cannot close, and the runner change that would, is in
+# QUI-2713 and the merge request that resolved it: the host itself
+# (Windows, PowerShell, curl.exe, git, the MSVC build tools) and any file
+# the runner account can write outside the build directory that a tool
+# discovers on its own, such as a `.cargo\config.toml` in a parent of
+# the builds directory or uv's user-level uv.toml. Only a runner that
+# keeps merge request jobs off this account closes those.
 #
 # The cache is this job's own, under a `windows` prefix: a Windows
 # `target/` must never reach a Linux job, nor the reverse. The runners
@@ -442,11 +466,31 @@ test:substrate:
 #     ("Incorrect function"), and a path it cannot read fails the whole
 #     entry. Downloading Python again costs a few seconds to a few
 #     minutes, depending on the network.
-#   * Only a protected ref saves the cache; every other pipeline pulls
-#     it. The key changes only with Cargo.lock, so a save on every green
-#     merge request rewrote the same archive. A merge request that changes
-#     Cargo.lock builds cold until its lock reaches main or dev. This job
-#     is the sole writer of the entry.
+#   * Protected refs and tags push the cache without restoring it;
+#     every other pipeline pulls it. The key changes only with
+#     Cargo.lock, so a save on every green merge request rewrote the
+#     same archive. A merge request that changes Cargo.lock builds cold
+#     until its lock reaches main or dev. This job is the sole writer of
+#     the entry.
+#   * The protected side never restores because no key or policy can
+#     keep a merge request away from the archive. With no cache server,
+#     the runner keeps cache archives as plain files under its own
+#     working directory on `hopper`, which job code can overwrite
+#     whatever key and policy its YAML names, and `target/` holds
+#     executables: build scripts and proc-macro DLLs that cargo runs
+#     when their fingerprints match. A protected run therefore builds
+#     cold, from sources Cargo.lock pins by checksum, and only hands its
+#     result to merge requests. The cost is a cold build on every
+#     protected-ref and tag run, which nothing waits on.
+#   * The key carries no protection marker of its own. GitLab already
+#     suffixes it `-protected` or `-non_protected`, and gives
+#     `-protected` to any pipeline a Maintainer starts, merge requests
+#     included, which is why every key on this project ends in it today.
+#     A YAML marker would add nothing a merge request could not edit
+#     out, and with the protected side never restoring there is no read
+#     left to separate.
+#   * The rustup proxies (`.cargo/bin/`) are not cached: they are
+#     executables, and the script fetches them each run instead.
 test:windows:
     stage: test
     tags: [windows, x86_64]
@@ -461,9 +505,11 @@ test:windows:
         - if: $XQUAD_WINDOWS_SUITE == "off"
           when: never
         - if: $CI_COMMIT_TAG
+          variables:
+              WINDOWS_CACHE_POLICY: push
         - if: $CI_COMMIT_REF_PROTECTED == "true"
           variables:
-              WINDOWS_CACHE_POLICY: pull-push
+              WINDOWS_CACHE_POLICY: push
         - if: $CI_PIPELINE_SOURCE == "merge_request_event"
           changes:
               paths: *windows-paths
@@ -481,8 +527,11 @@ test:windows:
         UV_CACHE_DIR: "${CI_PROJECT_DIR}/.uv-cache"
         UV_PYTHON_INSTALL_DIR: "${CI_PROJECT_DIR}/.uv-python"
         UV_PYTHON_PREFERENCE: only-managed
-        # `pull-push` on protected refs, from the rule that creates the job
-        # there; see the cache comment above the job.
+        # Only tools fetched into the build directory; see the comment above
+        # the job.
+        XQUAD_WINDOWS_BUILD_DIR_TOOLS: "1"
+        # `push` on tags and protected refs, from the rules that create the
+        # job there; see the cache comment above the job.
         WINDOWS_CACHE_POLICY: pull
     cache:
         - key:
@@ -493,8 +542,6 @@ test:windows:
           paths:
               - .cargo/registry/
               - .cargo/git/
-              # The rustup proxies, when the script had to install rustup.
-              - .cargo/bin/
               - target/
     script:
         - powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/run-windows-tests.ps1 -JUnitDir junit-windows

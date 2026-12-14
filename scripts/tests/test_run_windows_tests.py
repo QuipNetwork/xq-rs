@@ -22,6 +22,10 @@ expressions of `make test-py` and `make test-quip-sign`. Nothing on Windows
 would notice the two drifting apart: the Windows job would go on passing
 over a suite that is no longer the one Linux runs. These tests read both
 files as text, so they hold the script to the Makefile on any platform.
+
+The rest hold the script and the `test:windows` job to each other on what a
+run may take from the persistent `hopper` host (QUI-2713): tools only from
+the build directory, and no cache restored on protected refs or tags.
 """
 
 from __future__ import annotations
@@ -31,10 +35,12 @@ import shlex
 from pathlib import Path
 
 import pytest
+import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts" / "run-windows-tests.ps1"
 MAKEFILE = ROOT / "Makefile"
+TEST_YML = ROOT / ".gitlab" / "ci" / "test.yml"
 
 
 def _makefile_selection(target: str) -> tuple[list[str], str]:
@@ -104,3 +110,55 @@ def test_script_restores_a_missing_xqffi_extension_before_pytest() -> None:
     assert "-Filter 'xqffi*.pyd'" in text
     # The same file name ensure-xqffi.sh looks for on Windows.
     assert 'compgen -G "xqffi/xqffi*.pyd"' in (ROOT / "scripts" / "ensure-xqffi.sh").read_text(encoding="utf-8")
+
+
+class _CiLoader(yaml.SafeLoader):
+    """A safe loader that reads GitLab's `!reference` tags as plain lists."""
+
+
+_CiLoader.add_multi_constructor("!", lambda loader, _suffix, node: loader.construct_sequence(node))
+
+
+def _windows_job() -> dict:
+    return yaml.load(TEST_YML.read_text(encoding="utf-8"), Loader=_CiLoader)["test:windows"]
+
+
+def test_job_runs_the_script_with_build_dir_tools() -> None:
+    """The variable the job sets is the one the script reads, and CARGO_HOME is the build directory's."""
+    job = _windows_job()
+    assert job["variables"]["XQUAD_WINDOWS_BUILD_DIR_TOOLS"] == "1"
+    assert "$BuildDirTools = $env:XQUAD_WINDOWS_BUILD_DIR_TOOLS -eq '1'" in SCRIPT.read_text(encoding="utf-8")
+    root = yaml.load((ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8"), Loader=_CiLoader)
+    assert root["variables"]["CARGO_HOME"] == "${CI_PROJECT_DIR}/.cargo"
+
+
+def test_job_caches_no_rustup_proxies() -> None:
+    """`.cargo/bin/` holds executables, and the script fetches them each run instead."""
+    (cache,) = _windows_job()["cache"]
+    assert not any(path.startswith(".cargo/bin") for path in cache["paths"])
+    assert cache["policy"] == "$WINDOWS_CACHE_POLICY"
+
+
+def test_protected_refs_and_tags_never_restore_the_cache() -> None:
+    """A merge request job can rewrite the runner's local cache archive, so the protected side only pushes."""
+    job = _windows_job()
+    assert job["variables"]["WINDOWS_CACHE_POLICY"] == "pull"
+    policies = {rule["if"]: rule.get("variables", {}).get("WINDOWS_CACHE_POLICY") for rule in job["rules"]}
+    assert policies["$CI_COMMIT_TAG"] == "push"
+    assert policies['$CI_COMMIT_REF_PROTECTED == "true"'] == "push"
+    assert {value for value in policies.values() if value is not None} == {"push"}
+
+
+def test_build_dir_tools_keep_the_host_rust_off_path() -> None:
+    """Only the local mode puts %USERPROFILE%\\.cargo\\bin on PATH; CI checks where each tool resolves."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    branch = text.index("if ($BuildDirTools) {\n    # Only the build directory's CARGO_HOME")
+    local = text.index("} else {", branch)
+    host_bin = text.index("Join-Path $env:USERPROFILE '.cargo\\bin'")
+    assert host_bin > local, "the host's .cargo\\bin belongs to the local branch only"
+    assert text.count("Join-Path $env:USERPROFILE '.cargo\\bin'") == 1
+    assert "$env:RUSTUP_HOME = Join-Path $ToolsDir 'rustup'" in text
+    assert "if (-not $BuildDirTools -and (Get-Command uv" in text
+    assert "Assert-BuildDirTool 'uv'" in text
+    assert "foreach ($tool in @('rustup', 'cargo', 'rustc'))" in text
+    assert text.index("Assert-BuildDirTool $tool") < text.index("'uv' $SyncArgs"), "check before anything builds"
