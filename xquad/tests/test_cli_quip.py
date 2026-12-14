@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import sys
 import types
@@ -406,6 +407,24 @@ class TestOrdersAndStatus:
         assert result.stdout.isascii()
         assert result.stdout.startswith("+- Job order 1 receipt ---")
         assert result.stdout.splitlines()[-1] == "+" + "-" * 70 + "+"
+
+    def test_status_redirected_as_on_windows_draws_the_frame_in_ascii(self, chain, monkeypatch) -> None:
+        """Redirected output on Windows is the ANSI code page with ``surrogateescape``, not CliRunner's ``strict``.
+
+        ``click.get_text_stream("stdout")`` asks for ``errors="strict"`` and so
+        wraps such a stream in a new UTF-8 one, while ``click.echo`` writes to
+        ``sys.stdout`` itself: the frame was judged against the wrong stream
+        and the write failed with ``UnicodeEncodeError``.
+        """
+        buffer = io.BytesIO()
+        monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(buffer, encoding="cp1250", errors="surrogateescape"))
+        with pytest.raises(SystemExit) as exit_info:
+            main(["quip", "status", "1"])
+        sys.stdout.flush()
+        assert exit_info.value.code in (0, None)
+        text = buffer.getvalue().decode("cp1250")
+        assert text.isascii()
+        assert text.startswith("+- Job order 1 receipt ---")
 
     def test_status_prints_the_receipt(self, chain) -> None:
         result = quip("status", "1")

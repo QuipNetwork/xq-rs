@@ -577,11 +577,15 @@ def _framed(text: str) -> str:
     """A boxed display as standard output can encode it: ASCII frame characters under a legacy code page.
 
     The stream is the one ``click.echo`` writes to, which click may re-wrap
-    with an encoding other than ``sys.stdout``'s.
+    with an encoding other than ``sys.stdout``'s. ``errors=None`` asks for it
+    exactly: ``click.echo`` takes stdout with no errors mode, while the
+    default ``"strict"`` makes click wrap any stream whose mode differs, as
+    Windows' ``surrogateescape`` for redirected output does, in a new UTF-8
+    one that ``click.echo`` never writes to.
     """
     from xqsa.quip import display
 
-    return display.for_stream(text, click.get_text_stream("stdout"))
+    return display.for_stream(text, click.get_text_stream("stdout", errors=None))
 
 
 def _display_path(path: Path) -> str:
