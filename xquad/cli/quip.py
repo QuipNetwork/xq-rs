@@ -574,10 +574,14 @@ def _describe(source: Any) -> str:
 
 
 def _framed(text: str) -> str:
-    """A boxed display as standard output can encode it: ASCII frame characters under a legacy code page."""
+    """A boxed display as standard output can encode it: ASCII frame characters under a legacy code page.
+
+    The stream is the one ``click.echo`` writes to, which click may re-wrap
+    with an encoding other than ``sys.stdout``'s.
+    """
     from xqsa.quip import display
 
-    return display.for_stream(text, sys.stdout)
+    return display.for_stream(text, click.get_text_stream("stdout"))
 
 
 def _display_path(path: Path) -> str:
