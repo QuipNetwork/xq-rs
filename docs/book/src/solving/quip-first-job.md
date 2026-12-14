@@ -20,9 +20,9 @@ extension that signs extrinsics. `quip-signer` ships a prebuilt wheel on
 Linux and builds from source with a local Rust toolchain on macOS and
 Windows.
 
-There are no Windows wheels. Native Windows installs from the source
-distribution, which builds the Rust extensions with a local Rust
-toolchain; WSL2, which takes the Linux wheels, is recommended.
+There are no Windows wheels. Native Windows is tested in CI and installs
+from the source distribution, which builds the Rust extensions with a
+local Rust toolchain; WSL2, which takes the Linux wheels, is recommended.
 
 ## Set Up an Account
 
