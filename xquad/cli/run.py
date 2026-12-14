@@ -19,10 +19,7 @@
 
 from __future__ import annotations
 
-import os
 import re
-import signal
-import threading
 from pathlib import Path
 
 import click
@@ -62,21 +59,6 @@ def _calldata(ctx: click.Context, param: click.Parameter, value: tuple[str, ...]
     if out_of_range := [n for n in ints if n not in _I64]:
         raise click.BadParameter(f"{out_of_range[0]} does not fit in a 64-bit signed integer")
     return ints
-
-
-def _die_of_sigint() -> None:
-    """End the process by SIGINT, as an uncaught Ctrl-C ends a Python script.
-
-    Click would report the interrupt as "Aborted!" and exit status 1, which
-    the command's exit codes reserve for a run that failed; a calling shell
-    loop or make only stops when its child died of the signal. Returns where
-    that cannot be done, off the main thread or off POSIX, and the caller
-    re-raises the interrupt.
-    """
-    if os.name != "posix" or threading.current_thread() is not threading.main_thread():
-        return
-    signal.signal(signal.SIGINT, signal.SIG_DFL)
-    os.kill(os.getpid(), signal.SIGINT)
 
 
 @click.command()
@@ -162,9 +144,6 @@ def run(
         raise click.ClickException(str(e)) from e
     except RuntimeError as e:
         raise click.ClickException(f"run failed: {e}") from e
-    except KeyboardInterrupt:
-        _die_of_sigint()
-        raise
 
     slots = [(i, v) for i, v in enumerate(vm.outputs_debug()) if v is not None]
     if slots:

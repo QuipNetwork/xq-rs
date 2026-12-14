@@ -29,6 +29,7 @@ from typing import Any
 
 import click
 
+from xquad.cli._interrupt import InterruptibleGroup
 from xquad.cli.asm import asm
 from xquad.cli.check import check
 from xquad.cli.dis import dis
@@ -56,7 +57,7 @@ def main() -> None:
     """XQuad toolchain driver."""
 
 
-@main.group()
+@main.group(cls=InterruptibleGroup)
 def vm() -> None:
     """XQVM tools: assemble, disassemble, run and check bytecode."""
 

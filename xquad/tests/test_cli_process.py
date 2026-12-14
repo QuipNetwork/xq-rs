@@ -85,10 +85,8 @@ def test_sigint_stops_an_unbounded_run(tmp_path: Path) -> None:
             "runpy.run_module('xquad', run_name='__main__')\n"
         )
         proc = subprocess.Popen([sys.executable, "-c", code], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-        # The current Windows behaviour, not the documented contract (QUI-2687): off POSIX the CLI cannot die of
-        # the signal, so Click reports the interrupt as "Aborted!" with status 1, the status the docs keep for a
-        # failed run.
-        interrupt, status = signal.CTRL_C_EVENT, 1
+        # STATUS_CONTROL_C_EXIT, the status an uncaught KeyboardInterrupt gives a Python script on Windows.
+        interrupt, status = signal.CTRL_C_EVENT, 0xC000013A
     else:
         # SIG_DFL in the child, so Python installs its own handler there even if pytest inherited an ignore.
         proc = subprocess.Popen(
@@ -101,11 +99,40 @@ def test_sigint_stops_an_unbounded_run(tmp_path: Path) -> None:
         deadline = time.monotonic() + 30
         while not (trace.exists() and trace.stat().st_size) and time.monotonic() < deadline:
             time.sleep(0.01)
+        # Python gives an interrupt during startup the same status, so without a trace the test would prove nothing.
+        assert trace.exists() and trace.stat().st_size, "the VM did not start within 30 s"
         proc.send_signal(interrupt)
         assert proc.wait(timeout=5) == status
     finally:
         proc.kill()
         proc.wait()
+
+
+@pytest.mark.parametrize(
+    ("target", "args"),
+    [
+        ("pathlib.Path.read_bytes", ["run"]),
+        ("click.echo", ["run", "--text"]),
+        ("pathlib.Path.read_bytes", ["asm", "--stdout"]),
+        ("pathlib.Path.read_bytes", ["dis"]),
+        ("pathlib.Path.read_bytes", ["check"]),
+    ],
+    ids=["run-reading", "run-printing", "asm", "dis", "check"],
+)
+def test_interrupt_outside_the_vm_run_is_not_a_failure(tmp_path: Path, target: str, args: list[str]) -> None:
+    src = tmp_path / "prog.xqasm"
+    src.write_text("PUSH 42\nHALT\n")
+    code = (
+        "import sys\n"
+        "from unittest import mock\n"
+        "from xquad.cli import main\n"
+        f"sys.argv = ['xquad', 'vm', *{args!r}, {str(src)!r}]\n"
+        f"with mock.patch({target!r}, side_effect=KeyboardInterrupt):\n"
+        "    main()\n"
+    )
+    result = _run([sys.executable, "-c", code])
+    assert result.returncode == (0xC000013A if sys.platform == "win32" else -signal.SIGINT), result.stderr
+    assert result.stderr == ""
 
 
 def test_run_trace_without_file_writes_to_stderr(tmp_path: Path) -> None:
