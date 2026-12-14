@@ -152,20 +152,28 @@ def metadata_inputs(metadata: dict[str, Any], package: str = PACKAGE) -> list[Pa
     return [workspace_root / "Cargo.toml", workspace_root / "Cargo.lock", *manifests]
 
 
+def _is_link(path: Path) -> bool:
+    """Whether `path` is a symlink, or on Windows a directory junction."""
+
+    return path.is_symlink() or path.is_junction()
+
+
 def _matched_files(root: Path, pattern: str) -> Iterator[str]:
     """Yield the real path of each regular file `pattern` matches under `root`, as uv finds them.
 
     uv skips a match that is not a regular file. A literal path is followed
     through any symlink; a glob walk does not descend a symlinked directory,
     though a symlink at the leaf still resolves. `glob.glob` descends them,
-    so such matches are dropped here.
+    so such matches are dropped here. On Windows a directory junction counts
+    as a link too: Rust's walker reports it as one, though Python's
+    `is_symlink` does not.
     """
 
     is_glob = glob.escape(pattern) != pattern
     for match in glob.glob(pattern, root_dir=root, recursive=True, include_hidden=True):
         if not (root / match).is_file():
             continue
-        if is_glob and any((root / parent).is_symlink() for parent in Path(match).parents):
+        if is_glob and any(_is_link(root / parent) for parent in Path(match).parents):
             continue
         yield os.path.realpath(root / match)
 
