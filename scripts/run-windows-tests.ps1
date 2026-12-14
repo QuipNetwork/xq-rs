@@ -60,10 +60,12 @@
 #   * requires CARGO_HOME inside the repository and puts RUSTUP_HOME in
 #     .windows-tools\rustup;
 #   * drops every PATH entry under %USERPROFILE%;
-#   * points APPDATA at an empty .windows-tools\appdata and sets
-#     UV_NO_SYSTEM_CONFIG, so uv reads no user-level (%APPDATA%\uv) or
-#     system-level (%PROGRAMDATA%\uv, which any user may create) uv.toml,
-#     while the project's own pyproject.toml settings still apply;
+#   * points APPDATA, USERPROFILE and HOME at empty directories under
+#     .windows-tools, clears XDG_CONFIG_HOME and sets UV_NO_SYSTEM_CONFIG,
+#     so neither uv (%APPDATA%\uv, %PROGRAMDATA%\uv, which any user may
+#     create) nor cargo's git (.gitconfig) reads config the runner account
+#     can write, while the project's own pyproject.toml settings still
+#     apply;
 #   * fails if a parent of the repository holds a .cargo\config.toml or
 #     .cargo\config, which cargo would read and the job cannot remove;
 #   * always downloads the pinned uv, and installs rustup into CARGO_HOME
@@ -189,16 +191,23 @@ if ($BuildDirTools) {
         }
     }
     $env:Path = $kept -join ';'
-    # uv's user-level config lives in %APPDATA%\uv; an empty directory here
-    # means none. UV_NO_SYSTEM_CONFIG skips %PROGRAMDATA%\uv. UV_NO_CONFIG is
-    # not an option: it would drop the project's [tool.uv] settings too.
-    $env:APPDATA = Join-Path $ToolsDir 'appdata'
-    if (Test-Path $env:APPDATA) {
-        Remove-Item -Recurse -Force $env:APPDATA
+    # uv's user-level config lives in %APPDATA%\uv, and cargo's git reads
+    # the .gitconfig in the home directory; empty directories here mean
+    # none. UV_NO_SYSTEM_CONFIG skips %PROGRAMDATA%\uv. UV_NO_CONFIG and
+    # UV_CONFIG_FILE are not options: either drops the project's [tool.uv]
+    # settings too.
+    $hostDirs = Join-Path $ToolsDir 'host'
+    if (Test-Path $hostDirs) {
+        Remove-Item -Recurse -Force $hostDirs
     }
-    New-Item -ItemType Directory -Force -Path $env:APPDATA | Out-Null
+    $env:APPDATA = Join-Path $hostDirs 'appdata'
+    $env:USERPROFILE = Join-Path $hostDirs 'home'
+    $env:HOME = $env:USERPROFILE
+    New-Item -ItemType Directory -Force -Path $env:APPDATA, $env:USERPROFILE | Out-Null
+    Remove-Item Env:\XDG_CONFIG_HOME -ErrorAction SilentlyContinue
     $env:UV_NO_SYSTEM_CONFIG = '1'
     Write-Host "APPDATA=$env:APPDATA"
+    Write-Host "USERPROFILE=HOME=$env:USERPROFILE"
     # cargo merges config from every parent of the working directory, and
     # the directories above the build directory outlive the job.
     $dir = Split-Path -Parent $RepoRoot

@@ -169,8 +169,12 @@ def test_build_dir_tools_read_no_host_uv_or_cargo_config() -> None:
     text = SCRIPT.read_text(encoding="utf-8")
     branch = text.index("if ($BuildDirTools) {\n    Write-Section")
     block = text[branch : text.index("\n}\n", branch)]
-    assert "$env:APPDATA = Join-Path $ToolsDir 'appdata'" in block
+    assert "$env:APPDATA = Join-Path $hostDirs 'appdata'" in block
+    assert "$env:USERPROFILE = Join-Path $hostDirs 'home'" in block
+    assert "Remove-Item Env:\\XDG_CONFIG_HOME" in block
+    assert block.index("dropped from PATH") < block.index("$env:USERPROFILE = "), "filter the real profile first"
     assert "$env:UV_NO_SYSTEM_CONFIG = '1'" in block
-    assert "UV_NO_CONFIG = " not in text, "UV_NO_CONFIG would drop the project's [tool.uv] settings"
+    for name in ("UV_NO_CONFIG", "UV_CONFIG_FILE"):
+        assert f"$env:{name} = " not in text, f"{name} would drop the project's [tool.uv] settings"
     assert "foreach ($name in @('config.toml', 'config'))" in block
     assert block.index("$env:UV_NO_SYSTEM_CONFIG") < text.index("Write-Section 'uv'") - branch

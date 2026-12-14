@@ -429,9 +429,10 @@ test:substrate:
 #     inside the checkout. It ignores a uv or rustup the host carries,
 #     drops every PATH entry under the runner account's profile (where a
 #     job could plant a cargo.exe), and fails unless uv, rustup, cargo
-#     and rustc resolve inside the checkout. It also points APPDATA at an
-#     empty directory and sets UV_NO_SYSTEM_CONFIG, so uv reads no user-
-#     or system-level uv.toml (the project's pyproject.toml still
+#     and rustc resolve inside the checkout. It also points APPDATA,
+#     USERPROFILE and HOME at empty directories and sets
+#     UV_NO_SYSTEM_CONFIG, so uv reads no user- or system-level uv.toml
+#     and cargo's git no .gitconfig (the project's pyproject.toml still
 #     applies), and fails if a `.cargo\config.toml` sits in a parent of
 #     the checkout, where cargo would read it. The runner's `git clean`
 #     empties all of it, so every run downloads the toolchain again
