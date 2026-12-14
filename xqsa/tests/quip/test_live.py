@@ -1132,10 +1132,15 @@ class TestSelfSolved:
         order = _place(solver, model, access=rule, min_solutions=min_solutions, deadline_blocks=30, block_wait=4)
         order_id, job = order.order_id(), order._job
         vectors = _ranked_vectors(job)
-        ground, low, high = vectors[0], vectors[1], vectors[-1]  # -6, -2 and +6 on this model.
+        ground, low = vectors[0], vectors[1]
+        # The chain's distance counts a vector and its full flip as one, and the ground state's flip is also +6
+        # here, so the +6 vector is the other one: three distinct vectors, more than either floor.
+        flip = [-spin for spin in ground]
+        high = next(vector for vector in reversed(vectors) if vector != flip)
         best_milli = ising_energy_milli(job, ground)
-        assert best_milli < ising_energy_milli(job, low) < ising_energy_milli(job, high)
-        _submit_answer(solver, order_id, [high, low, ground])  # more vectors than the floor, the best one last.
+        assert best_milli < ising_energy_milli(job, low) < ising_energy_milli(job, high)  # -6, -2 and +6.
+        assert flip not in (low, high)
+        _submit_answer(solver, order_id, [high, low, ground])  # the best one last.
         receipt = order.wait().receipt()
 
         (answer,) = solver._fetch_solutions(order_id)

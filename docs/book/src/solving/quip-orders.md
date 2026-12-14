@@ -691,7 +691,7 @@ the best stored vector overall, the leader first on a tie, in two cases:
   logs both energies at `WARNING`. This guards against a chain that no
   longer stores the vector it ranked a solver by, so it is not
   necessarily an encoding fault. Runtimes before quip-validator 0.4.0
-  could drop it.
+  could drop that vector.
 
 Under a fallback, `leader` stays `True` only when the leader's own
 vector is also the best overall. `best()` reads the chain each time, so
