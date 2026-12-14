@@ -112,9 +112,18 @@ class TestExpandUser:
             expand_user(Path("~root"))
         assert expand_user("~/k.json") == guessable_home / "k.json"
 
+    def test_windows_guard_ignores_the_case_of_the_users_own_name(self, guessable_home, monkeypatch) -> None:
+        monkeypatch.setattr(accounts, "_GUESSES_USER_HOMES", True)
+        try:
+            expand_user(f"~{guessable_home.name.upper()}/k.json")
+        except RuntimeError as exc:  # POSIX goes on to look the name up in the user database, which has none.
+            assert "Windows cannot look up" not in str(exc)
+
     @pytest.mark.skipif(os.name != "nt", reason="POSIX looks ~name up in the user database, not in USERNAME")
-    def test_windows_expands_the_current_users_own_name(self, guessable_home) -> None:
-        assert expand_user(f"~{guessable_home.name}/k.json") == guessable_home / "k.json"
+    @pytest.mark.parametrize("spell", [str, str.upper], ids=["as-named", "other-case"])
+    def test_windows_expands_the_current_users_own_name(self, guessable_home, spell) -> None:
+        # Windows user names are case-insensitive, and so are its paths: ``~HOME`` is the profile ``home``.
+        assert expand_user(f"~{spell(guessable_home.name)}/k.json") == guessable_home / "k.json"
 
 
 class TestProjectDiscovery:

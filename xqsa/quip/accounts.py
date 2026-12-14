@@ -424,7 +424,8 @@ def expand_user(path: str | Path) -> Path:
     is none. Windows has no such lookup: Python guesses a folder of that name
     beside the current user's home, so ``~typo/k.json`` would name a path that
     was never meant and a new keystore would be created there. On Windows only
-    ``~`` and the current user's own ``~name`` expand.
+    ``~`` and the current user's own ``~name`` expand, compared without
+    regard to case as Windows compares user names.
 
     Raises:
         RuntimeError: if the home directory cannot be determined, which on
@@ -432,7 +433,8 @@ def expand_user(path: str | Path) -> Path:
     """
     path = Path(path)
     first = path.parts[0] if path.parts and not path.anchor else ""
-    if _GUESSES_USER_HOMES and first.startswith("~") and first not in ("~", "~" + os.environ.get("USERNAME", "")):
+    own = ("~", "~" + os.environ.get("USERNAME", "").casefold())
+    if _GUESSES_USER_HOMES and first.startswith("~") and first.casefold() not in own:
         raise RuntimeError(
             f"Could not determine home directory of user {first[1:]!r}: "
             f"Windows cannot look up another user's home directory, so write the path in full."
