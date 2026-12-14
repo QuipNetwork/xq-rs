@@ -429,7 +429,11 @@ test:substrate:
 #     inside the checkout. It ignores a uv or rustup the host carries,
 #     drops every PATH entry under the runner account's profile (where a
 #     job could plant a cargo.exe), and fails unless uv, rustup, cargo
-#     and rustc resolve inside the checkout. The runner's `git clean`
+#     and rustc resolve inside the checkout. It also points APPDATA at an
+#     empty directory and sets UV_NO_SYSTEM_CONFIG, so uv reads no user-
+#     or system-level uv.toml (the project's pyproject.toml still
+#     applies), and fails if a `.cargo\config.toml` sits in a parent of
+#     the checkout, where cargo would read it. The runner's `git clean`
 #     empties all of it, so every run downloads the toolchain again
 #     (a minute or two) instead of trusting one a previous job left.
 #     A contributor running the script by hand keeps their host rustup.
@@ -443,11 +447,11 @@ test:substrate:
 #
 # What the YAML cannot close, and the runner change that would, is in
 # QUI-2713 and the merge request that resolved it: the host itself
-# (Windows, PowerShell, curl.exe, git, the MSVC build tools) and any file
-# the runner account can write outside the build directory that a tool
-# discovers on its own, such as a `.cargo\config.toml` in a parent of
-# the builds directory or uv's user-level uv.toml. Only a runner that
-# keeps merge request jobs off this account closes those.
+# (Windows, PowerShell, curl.exe, git, the MSVC build tools), the runner
+# account's own state (its .gitconfig, which the runner's fetch reads,
+# scheduled tasks, its registry), and the build directory's `.git`,
+# which the runner reuses between jobs. Only a runner that keeps merge
+# request jobs off this account closes those.
 #
 # The cache is this job's own, under a `windows` prefix: a Windows
 # `target/` must never reach a Linux job, nor the reverse. The runners

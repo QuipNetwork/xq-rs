@@ -60,6 +60,12 @@
 #   * requires CARGO_HOME inside the repository and puts RUSTUP_HOME in
 #     .windows-tools\rustup;
 #   * drops every PATH entry under %USERPROFILE%;
+#   * points APPDATA at an empty .windows-tools\appdata and sets
+#     UV_NO_SYSTEM_CONFIG, so uv reads no user-level (%APPDATA%\uv) or
+#     system-level (%PROGRAMDATA%\uv, which any user may create) uv.toml,
+#     while the project's own pyproject.toml settings still apply;
+#   * fails if a parent of the repository holds a .cargo\config.toml or
+#     .cargo\config, which cargo would read and the job cannot remove;
 #   * always downloads the pinned uv, and installs rustup into CARGO_HOME
 #     unless CARGO_HOME already holds it, ignoring a host install;
 #   * fails unless uv, rustup, cargo and rustc resolve inside the
@@ -183,6 +189,28 @@ if ($BuildDirTools) {
         }
     }
     $env:Path = $kept -join ';'
+    # uv's user-level config lives in %APPDATA%\uv; an empty directory here
+    # means none. UV_NO_SYSTEM_CONFIG skips %PROGRAMDATA%\uv. UV_NO_CONFIG is
+    # not an option: it would drop the project's [tool.uv] settings too.
+    $env:APPDATA = Join-Path $ToolsDir 'appdata'
+    if (Test-Path $env:APPDATA) {
+        Remove-Item -Recurse -Force $env:APPDATA
+    }
+    New-Item -ItemType Directory -Force -Path $env:APPDATA | Out-Null
+    $env:UV_NO_SYSTEM_CONFIG = '1'
+    Write-Host "APPDATA=$env:APPDATA"
+    # cargo merges config from every parent of the working directory, and
+    # the directories above the build directory outlive the job.
+    $dir = Split-Path -Parent $RepoRoot
+    while ($dir) {
+        foreach ($name in @('config.toml', 'config')) {
+            $config = Join-Path $dir ".cargo\$name"
+            if (Test-Path $config) {
+                throw "cargo would read $config, outside $RepoRoot; remove it from the host"
+            }
+        }
+        $dir = Split-Path -Parent $dir
+    }
 }
 
 Write-Section 'uv'

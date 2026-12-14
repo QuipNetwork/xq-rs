@@ -461,10 +461,11 @@ request could leave something behind for a later protected run. The job
 sets `XQUAD_WINDOWS_BUILD_DIR_TOOLS=1`, which makes the script fetch uv,
 rustup and the toolchain into the build directory on every run, keep
 `CARGO_HOME` and `RUSTUP_HOME` there, drop the runner account's profile
-from `PATH`, and fail if a tool resolves anywhere else; run by hand
-without it, the script uses the host's rustup. The cache holds no rustup
-proxies, and protected refs and tags push it without restoring it: with
-no cache server the runner keeps the archives as plain files on
+from `PATH`, read no user- or system-level uv config, and fail if a tool
+resolves anywhere else or a cargo config sits above the checkout; run by
+hand without it, the script uses the host's rustup. The cache holds no
+rustup proxies, and protected refs and tags push it without restoring
+it: with no cache server the runner keeps the archives as plain files on
 `hopper`, which merge request code can overwrite whatever key its YAML
 names, and `target/` holds build-script executables. What a protected
 run still takes from the host -- the system tools, and files the runner

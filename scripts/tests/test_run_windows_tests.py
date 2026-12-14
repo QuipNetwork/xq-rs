@@ -162,3 +162,15 @@ def test_build_dir_tools_keep_the_host_rust_off_path() -> None:
     assert "Assert-BuildDirTool 'uv'" in text
     assert "foreach ($tool in @('rustup', 'cargo', 'rustc'))" in text
     assert text.index("Assert-BuildDirTool $tool") < text.index("'uv' $SyncArgs"), "check before anything builds"
+
+
+def test_build_dir_tools_read_no_host_uv_or_cargo_config() -> None:
+    """uv's user and system uv.toml and a cargo config above the checkout all outlive a job."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    branch = text.index("if ($BuildDirTools) {\n    Write-Section")
+    block = text[branch : text.index("\n}\n", branch)]
+    assert "$env:APPDATA = Join-Path $ToolsDir 'appdata'" in block
+    assert "$env:UV_NO_SYSTEM_CONFIG = '1'" in block
+    assert "UV_NO_CONFIG = " not in text, "UV_NO_CONFIG would drop the project's [tool.uv] settings"
+    assert "foreach ($name in @('config.toml', 'config'))" in block
+    assert block.index("$env:UV_NO_SYSTEM_CONFIG") < text.index("Write-Section 'uv'") - branch
