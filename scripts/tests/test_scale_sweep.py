@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import pytest
 
-pytest.importorskip("resource", reason="scale_sweep caps its children with the POSIX-only resource module")
+pytest.importorskip("resource", reason="scale_sweep reads peak RSS with the POSIX-only resource module")
 
 import scale_sweep  # noqa: E402 -- after the guard that skips where it cannot be imported.
 

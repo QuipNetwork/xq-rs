@@ -85,7 +85,9 @@ def test_sigint_stops_an_unbounded_run(tmp_path: Path) -> None:
             "runpy.run_module('xquad', run_name='__main__')\n"
         )
         proc = subprocess.Popen([sys.executable, "-c", code], creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
-        # Off POSIX the CLI cannot die of the signal, so Click reports the interrupt: "Aborted!", status 1.
+        # The current Windows behaviour, not the documented contract (QUI-2687): off POSIX the CLI cannot die of
+        # the signal, so Click reports the interrupt as "Aborted!" with status 1, the status the docs keep for a
+        # failed run.
         interrupt, status = signal.CTRL_C_EVENT, 1
     else:
         # SIG_DFL in the child, so Python installs its own handler there even if pytest inherited an ignore.
