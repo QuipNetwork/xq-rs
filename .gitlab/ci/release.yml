@@ -481,9 +481,22 @@ release:pypi:
 # `script:`, so a 404 or an unreachable registry surfaces on a merge
 # request instead of here, last in the tag-only publish chain.
 #
-# `STRIP=all` drops the cliff.toml header/footer so the published
-# notes contain only the tag's own section -- the GitLab release page
-# already supplies its own framing (tag name, date, etc.).
+# The page is the whole release page, not the bare changelog
+# (`make release-page`, scripts/release-page.py): the release summary
+# that release:auto-tag froze into the tag's message, then the packages,
+# install line, documentation link, the changelog folded into
+# <details>, and the diff link to the previous release. The job ends at
+# GitLab; the GitHub mirror creates the GitHub release from this page
+# when it carries the tag over. A ticket id on the page fails the job
+# before the `release:` step, so nothing is published; RELEASING.md
+# "Release page" has the by-hand fix. The tag message reaches the
+# script through the clone: a tag pipeline fetches the annotated tag
+# object, and `GIT_DEPTH: 0` below fetches the rest of the history.
+#
+# The `release-page` recipe renders the changelog with `STRIP=all`,
+# which drops the cliff.toml header/footer so the page holds only the
+# tag's own section -- the GitLab release page already supplies its
+# own framing (tag name, date, etc.).
 #
 # CHANGELOG.md is gitignored; the in-tree source of truth for release
 # notes is `cliff.toml` plus the conventional-commit log.
@@ -571,13 +584,18 @@ release:notes:
         # job to the release-cli image (see the job comment above).
         - curl -fsSL --retry 3 --retry-all-errors -o /usr/local/bin/release-cli "${RELEASE_CLI_URL}"
         - chmod +x /usr/local/bin/release-cli
+        # uv runs scripts/release-page.py through the Makefile's VERPY
+        # (stdlib only, as release:prepare runs its script).
+        - !reference [.fragments, uv]
     script:
-        - make changelog-release VERSION="${CI_COMMIT_TAG}" STRIP=all OUTPUT=release-notes.md
-        - cat release-notes.md
+        - make -s release-page VERSION="${CI_COMMIT_TAG}" > release-page.md
+        - cat release-page.md
+    # Named with the bare tag: the page is titled `vX.Y.Z`, as every
+    # release page since v0.1.0 has been rewritten to read.
     release:
         tag_name: $CI_COMMIT_TAG
-        name: "xquad ${CI_COMMIT_TAG}"
-        description: ./release-notes.md
+        name: "${CI_COMMIT_TAG}"
+        description: ./release-page.md
 
 # ---------------------------------------------------------------------------
 # Auto-tag job (main-push-triggered, release MR flow)
@@ -589,9 +607,10 @@ release:notes:
 # parsing. Both fields are checked because squash merges set
 # merge_commit_sha to null and record the pushed SHA in
 # squash_commit_sha instead. If the branch matches release/vX.Y.Z the
-# version is extracted and only the git tag is pushed via glab api. The
-# release page is created separately by release:notes once git-cliff
-# notes are ready. Any other push exits cleanly. See
+# version is extracted and the git tag is pushed via glab api, its
+# message the release summary from the MR's description, frozen there
+# at merge. The release page is created separately by release:notes,
+# which reads that summary back. Any other push exits cleanly. See
 # scripts/auto-tag-release.sh for the implementation.
 #
 # Required CI variable (Settings -> CI/CD -> Variables, masked):

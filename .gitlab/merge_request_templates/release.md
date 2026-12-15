@@ -107,7 +107,9 @@ merge time.
 
 ## Release notes preview
 
-<!-- Paste the output of `make changelog-release VERSION=vX.Y.Z` here.
+<!-- Paste the page as release:notes will publish it: save the summary
+     above to a file and run
+     `make release-page VERSION=vX.Y.Z SUMMARY=<file>`.
      Anyone may fill this slot, an agent included; judging it is the box
      above. -->
 

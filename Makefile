@@ -20,7 +20,7 @@
         check-docs-generated check-docs-opcodes check-docs-examples \
         check-docs-drift check-docs-mermaid check-docs-readme check-docs-prose \
         serve-docs \
-        changelog render-changelog changelog-release
+        changelog render-changelog changelog-release release-page
 
 all: fmt lint test
 
@@ -1079,10 +1079,10 @@ check-main-direct-push:
 	bash scripts/check-main-direct-push.sh
 
 # Generate the changelog / release notes for a tagged release.
-# Invoked from `release:notes` in .gitlab/ci/release.yml with
-# VERSION set to the pushed tag, STRIP=all (the GitLab Release page
-# supplies its own framing so the cliff.toml header/footer would
-# duplicate it), and OUTPUT=release-notes.md. Locally, the same target
+# Invoked through `release-page` below, which `release:notes` in
+# .gitlab/ci/release.yml runs with VERSION set to the pushed tag, with
+# STRIP=all (the GitLab Release page supplies its own framing so the
+# cliff.toml header/footer would duplicate it). Locally, the same target
 # previews a release's CHANGELOG.md before tagging:
 #   make changelog-release VERSION=v0.2.0
 # Optional flags:
@@ -1206,3 +1206,29 @@ changelog-release:
 		--output "$${OUTPUT:-CHANGELOG.md}"; \
 	if [ -n "$${STRIP}" ]; then set -- "$$@" --strip "$${STRIP}"; fi; \
 	git-cliff "$$@"
+
+# Build a release's GitLab Release page and print it to stdout: the
+# summary, the packages and install line, the documentation link, the
+# changelog-release render folded into <details>, and the diff link
+# (scripts/release-page.py). `release:notes` publishes its output on a
+# release tag, where the summary is the tag's message. Before the tag
+# exists, preview the page from the release MR's summary saved to a file:
+#   make release-page VERSION=vX.Y.Z SUMMARY=summary.md
+# Without SUMMARY on an untagged VERSION it fails, rather than guess.
+#
+# VERSION and SUMMARY reach the shell through the environment, for the
+# reason changelog-release's comment gives. The changelog is rendered to
+# target/release-notes.md, gitignored, and overwritten on every run.
+release-page: export VERSION := $(VERSION)
+release-page: export SUMMARY := $(SUMMARY)
+release-page:
+	@set -eu; \
+	if [ -z "$${VERSION}" ]; then \
+		echo "error: VERSION is required (e.g. make release-page VERSION=v0.7.0)" >&2; \
+		exit 2; \
+	fi; \
+	mkdir -p target; \
+	$(MAKE) -s --no-print-directory changelog-release STRIP=all OUTPUT=target/release-notes.md; \
+	set -- "$${VERSION}" target/release-notes.md; \
+	if [ -n "$${SUMMARY}" ]; then set -- "$$@" --summary "$${SUMMARY}"; fi; \
+	$(VERPY) scripts/release-page.py "$$@"
