@@ -2,7 +2,7 @@
         preflight preflight-rs preflight-py preflight-docs \
         preflight-policy preflight-release \
         lint-rust lint-python lint-policy check-atomic-spec check-commit-messages \
-        check-release-notes \
+        check-release-notes check-changelog-filters \
         test-rust test-python check-docs-handwritten \
         check-crate-publish check-python-dists check-macos-wheels check-release \
         check-version-sites list-version-sites set-version \
@@ -77,6 +77,11 @@ lint-python: fmt-check-py lint-py
 # GIT_DEPTH: 0 (see verify.yml), so this line is the only CI-side change
 # it needs.
 #
+# check-changelog-filters joins beside it for the other half: it renders
+# a throwaway history through cliff.toml and checks which entries reach
+# the page and under which group, which a section count cannot see. It
+# needs only git and git-cliff, both already in verify:policy.
+#
 # check-branch-containment joins for the reason verify:policy has no
 # `rules:`: it scopes itself on the ref it is handed and exits
 # 0 on every ref it does not judge, so it needs no job of its own and
@@ -96,7 +101,8 @@ lint-python: fmt-check-py lint-py
 # contributor gets the TOML check without running the rest of the
 # policy phase.
 lint-policy: fmt-check-toml lint-deny-rs render-changelog check-atomic-spec check-commit-messages \
-             check-release-notes check-branch-containment check-main-direct-push
+             check-release-notes check-changelog-filters check-branch-containment \
+             check-main-direct-push
 
 # Wraps scripts/check-atomic-spec-mr.sh, forwarding the optional positional
 # BASE/HEAD refs the way the script expects. Both are quoted so that
@@ -1042,6 +1048,15 @@ render-changelog:
 # wrong reason.
 check-release-notes:
 	bash scripts/check-release-notes.sh
+
+# Wraps scripts/check-changelog-filters.sh, which renders a throwaway
+# repository's history through cliff.toml and asserts the entries the
+# release page lists: ticket ids stripped, internal scopes and
+# `Changelog: skip` commits left out, and every breaking change listed
+# in its group. check-release-notes counts sections, so a parser change
+# that drops or regroups an entry passes it; this catches that.
+check-changelog-filters:
+	bash scripts/check-changelog-filters.sh
 
 # Wraps scripts/check-branch-containment.sh, which asserts the two-branch
 # protocol's one invariant: dev contains the highest release tag on

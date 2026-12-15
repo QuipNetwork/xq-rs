@@ -210,6 +210,26 @@ a forward reference crossed a loop boundary.
 Fixes #456
 ```
 
+### Release notes
+
+Each release's GitLab Release page lists its commits, rendered by git-cliff from `cliff.toml`. That page is public, so what a commit says in its subject is what a user reads. The changelog leaves out:
+
+- the types `chore`, `style`, `test`, `ci`, `build` and `release`;
+- the scopes `ci`, `scripts`, `plan`, `agents` and `conformance`, whatever the type;
+- ticket ids: `(QUI-NNN)` and any other `QUI-NNN` in a subject are removed;
+- any commit with a `Changelog: skip` trailer.
+
+Use the trailer for a commit the types and scopes do not catch but no user should read about: a fixup of a change made earlier in the same release, or an internal change under a public scope. It goes in the message's last paragraph, beside the sign-off:
+
+```
+fix(xqsa): restore the default seed dropped two commits ago
+
+Changelog: skip
+Signed-off-by: Jane Doe <jane@example.com>
+```
+
+A breaking change is always listed, with or without the trailer.
+
 ## Semver Compliance
 
 Public API changes must be semver-compatible, in the sense Cargo applies: the
