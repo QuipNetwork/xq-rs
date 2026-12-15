@@ -10,10 +10,11 @@ members = [
 # excluded so it does not inflate main workspace build times.
 #
 # .uv-cache is where CI points UV_CACHE_DIR, inside the checkout so that a
-# job writes nothing outside its build directory. uv unpacks a source distribution there before
-# building it, and a Rust one (quip-signer on Windows, which has no wheel)
-# then sits under this manifest: without the exclusion cargo walks up, finds
-# this workspace, and refuses the build because the package is not a member.
+# job writes nothing outside its build directory. uv unpacks a source
+# distribution there before building it, and a Rust one (quip-signer on
+# Windows, which has no wheel) then sits under this manifest: without the
+# exclusion cargo walks up, finds this workspace, and refuses the build
+# because the package is not a member.
 exclude = [ ".uv-cache", "fixtures/pallet-xqvm" ]
 
 [workspace.package]

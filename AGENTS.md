@@ -389,22 +389,21 @@ verify+test set but `test:windows` (see "Windows" below), so nothing
 touches real hardware before the code is known to compile and pass its
 own test suite -- a GPU, a metered D-Wave QPU token, and a macOS runner
 are all scarce and/or billed, and none of them should be spent on code
-that does not even build. `docs:*` and
-`release:validate` jobs in turn `needs:` verify+test+hardware, and the
-tag-only publish chain (`release:crates` -> `release:pypi` ->
-`release:notes`) is gated transitively through `release:validate`'s
-`needs:` edge rather than through the stage barrier -- so the
-documentation site and the release path both wait on hardware being
-proven, not just on the workspace compiling. The accepted tradeoff: an
-offline GPU runner or an expired D-Wave token stalls the documentation
-site, even though nothing in the docs content depends on hardware
-passing -- we would rather stall the docs than publish a book
-describing an opcode or solver behaviour the hardware suite just
-proved broken. On a tag the same gate now sits ahead of the publish
-chain too, so the same expired token stalls a release and not just the
-docs -- `test:substrate`'s cold-cache build is the largest single wait
-on that path. The exact graph and per-edge reasoning (including why
-`hardware:*` needs are marked `optional: true`) live in
+that does not even build. `docs:*` and `release:validate` jobs in turn
+`needs:` verify+test+hardware, and the tag-only publish chain
+(`release:crates` -> `release:pypi` -> `release:notes`) is gated
+transitively through `release:validate`'s `needs:` edge rather than
+through the stage barrier -- so the documentation site and the release
+path both wait on hardware being proven, not just on the workspace
+compiling. The accepted tradeoff: an offline GPU runner or an expired
+D-Wave token stalls the documentation site, even though nothing in the
+docs content depends on hardware passing -- we would rather stall the
+docs than publish a book describing an opcode or solver behaviour the
+hardware suite just proved broken. On a tag the same gate now sits ahead
+of the publish chain too, so the same expired token stalls a release and
+not just the docs -- `test:substrate`'s cold-cache build is the largest
+single wait on that path. The exact graph and per-edge reasoning
+(including why `hardware:*` needs are marked `optional: true`) live in
 `.gitlab/ci/setup.yml`'s "Dependency gating" section.
 
 **Path gating.** Five jobs do not run on every pipeline. `test:wasm` and
@@ -437,10 +436,10 @@ per-clause reasoning, and the per-entry justification live in
 `.gitlab/ci/test.yml`'s "Path gating" section and beside `test:windows`
 at the bottom of that file, beside `verify:substrate-deny` in
 `.gitlab/ci/verify.yml`, and beside `release:macos-wheels` in
-`.gitlab/ci/release.yml`. Local
-`make preflight-rs` runs the first three targets unconditionally;
-`make check-macos-wheels` runs the fourth on an Apple Silicon Mac, and
-`scripts/run-windows-tests.ps1` runs the fifth on a Windows machine.
+`.gitlab/ci/release.yml`. Local `make preflight-rs` runs the first three
+targets unconditionally; `make check-macos-wheels` runs the fourth on an
+Apple Silicon Mac, and `scripts/run-windows-tests.ps1` runs the fifth on
+a Windows machine.
 
 **Windows.** `test:windows` fails hard, so a Windows regression turns the
 pipeline red and blocks the merge request it ran on, but it is in
