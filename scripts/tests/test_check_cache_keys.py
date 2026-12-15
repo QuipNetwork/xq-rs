@@ -238,8 +238,19 @@ def test_a_glob_does_not_descend_a_symlinked_directory(tmp_path: Path) -> None:
     shared.mkdir()
     (shared / "helper.rs").write_text("", encoding="utf-8")
     _link_directory(root / "xqffi/src/linked", shared)
-    assert str(shared / "helper.rs") not in guard.covered_files(root, [{"file": "xqffi/src/**/*.rs"}])
+    assert guard.covered_files(root, [{"file": "xqffi/src/**/*.rs"}]) == {str(root / "xqffi/src/lib.rs")}
     assert guard.covered_files(root, [{"file": "xqffi/src/linked/helper.rs"}]) == {str(shared / "helper.rs")}
+
+
+def test_a_glob_starts_from_a_linked_prefix(tmp_path: Path) -> None:
+    """uv follows a link in the literal part of a glob, and skips one below it."""
+    root = _project(tmp_path, [])
+    _link_directory(root / "linked", root / "xqvm")
+    _link_directory(root / "xqvm/src/again", root / "xqffi/src")
+    table = str(root / "xqvm/src/bytecode/types/table.rs")
+    expected = {str(root / "xqvm/src/lib.rs"), table}
+    assert guard.covered_files(root, [{"file": "linked/src/**/*.rs"}]) == expected
+    assert guard.covered_files(root, [{"file": "linked/*/*.rs"}]) == {str(root / "xqvm/src/lib.rs")}
 
 
 def test_keys_that_track_no_file_cover_nothing(tmp_path: Path) -> None:
@@ -280,6 +291,22 @@ def test_a_directory_input_needs_every_file_below_it_covered(tmp_path: Path) -> 
     assert guard.uncovered(root, target, ["assets"], partial) == ["assets/deep/b.txt"]
 
 
+def test_a_directory_input_is_followed_through_a_link(tmp_path: Path) -> None:
+    """Cargo scans through a directory link, so a file behind one needs a key too."""
+    root = _project(tmp_path, [])
+    for name in ("assets/a.txt", "shared/b.txt"):
+        (root / name).parent.mkdir()
+        (root / name).write_text("", encoding="utf-8")
+    _link_directory(root / "assets/linked", root / "shared")
+    # A link back to the parent must not make the walk endless.
+    _link_directory(root / "shared/back", root / "assets")
+    target = root / "target"
+    assets = guard.covered_files(root, [{"file": "assets/**/*"}])
+    assert guard.uncovered(root, target, ["assets"], assets) == ["shared/b.txt"]
+    both = guard.covered_files(root, [{"file": "assets/**/*"}, {"file": "shared/*"}])
+    assert guard.uncovered(root, target, ["assets"], both) == []
+
+
 def test_a_symlinked_root_agrees_with_real_paths(tmp_path: Path) -> None:
     root = _project(tmp_path, [])
     link = root.parent / "link"
@@ -287,6 +314,7 @@ def test_a_symlinked_root_agrees_with_real_paths(tmp_path: Path) -> None:
     covered = guard.covered_files(link, [{"file": "xqvm/build.rs"}])
     inputs = [str(root / "xqvm/build.rs"), str(link / "xqvm/opcodes.yaml")]
     assert guard.uncovered(link, link / "target", inputs, covered) == ["xqvm/opcodes.yaml"]
+    assert guard.covered_files(link, [{"file": "xqffi/src/**/*.rs"}]) == {str(root / "xqffi/src/lib.rs")}
 
 
 # -- main ---------------------------------------------------------------------

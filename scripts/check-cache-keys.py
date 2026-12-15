@@ -42,22 +42,27 @@
 # cargo target directory (a build script's generated output) are not inputs
 # a key could track, and are dropped. A directory input, which a build
 # script's `rerun-if-changed=<dir>` puts in dep-info, stands for every file
-# below it, since cargo scans it recursively; each of those files needs a key.
+# below it, since cargo scans it recursively and through directory links;
+# each of those files needs a key.
 #
 # Keys are matched the way uv applies them: each `file` key is a path or a
 # glob relative to the project directory, expanded against the files on
 # disk. uv skips a match that is not a regular file, so a key naming a
 # directory covers nothing, and its glob walk does not descend a symlinked
-# directory, so neither does this check's. A `dir` key tracks only whether a
-# directory exists, and `git` and `env` keys track no file, so none of those
-# covers an input. Both sides go through `realpath` first, so a checkout
-# reached through a symlink agrees with the absolute paths cargo writes.
+# directory, so neither does this check's. uv also expands `{a,b}` in a key;
+# this check does not, so write one key for each alternative. A `dir` key
+# tracks only whether a directory exists, and `git` and `env` keys track no
+# file, so none of those covers an input. Both sides go through `realpath`
+# first, so a checkout reached through a symlink agrees with the absolute
+# paths cargo writes.
 #
-# A known limit: a build script that declares no `rerun-if-changed` reads
-# files dep-info does not name. Cargo reruns such a script on any change in
-# its package, but this check sees only the script itself. Every build
-# script in the workspace declares what it reads (xqvm/build.rs names
-# opcodes.yaml); one that does not would need its inputs keyed by hand.
+# A known limit: dep-info does not name a file a build script reads without
+# declaring it in `rerun-if-changed`, so this check cannot see it. Cargo
+# reruns a script that emits neither `rerun-if-changed` nor
+# `rerun-if-env-changed` on any change in its package, but dep-info still
+# lists only the script. Every build script in the workspace declares what
+# it reads (xqvm/build.rs names opcodes.yaml); one that does not would need
+# its inputs keyed by hand.
 #
 # Completeness only: a key that matches no build input is not reported
 # (pyproject.toml and xquad/README.md are metadata inputs cargo never sees).
@@ -162,18 +167,25 @@ def _matched_files(root: Path, pattern: str) -> Iterator[str]:
     """Yield the real path of each regular file `pattern` matches under `root`, as uv finds them.
 
     uv skips a match that is not a regular file. A literal path is followed
-    through any symlink; a glob walk does not descend a symlinked directory,
-    though a symlink at the leaf still resolves. `glob.glob` descends them,
-    so such matches are dropped here. On Windows a directory junction counts
-    as a link too: Rust's walker reports it as one, though Python's
-    `is_symlink` does not.
+    through any symlink. A glob walk starts at the pattern's literal prefix,
+    which may itself be or pass through a link, and does not descend a
+    symlinked directory below it, though a symlink at the leaf still
+    resolves. `glob.glob` descends them, so such matches are dropped here.
+    On Windows a directory junction counts as a link too: Rust's walker
+    reports it as one, though Python's `is_symlink` does not.
+
+    uv walks globs with nested prefixes together, from the shortest one, so
+    it can skip a link in the longer prefix that this check follows.
     """
 
-    is_glob = glob.escape(pattern) != pattern
+    parts = Path(pattern).parts
+    prefix = next((index for index, part in enumerate(parts) if glob.escape(part) != part), len(parts))
     for match in glob.glob(pattern, root_dir=root, recursive=True, include_hidden=True):
         if not (root / match).is_file():
             continue
-        if is_glob and any(_is_link(root / parent) for parent in Path(match).parents):
+        # Every directory below the prefix; none for a literal path.
+        walked = list(Path(match).parents)[::-1][prefix + 1 :]
+        if any(_is_link(root / directory) for directory in walked):
             continue
         yield os.path.realpath(root / match)
 
@@ -194,12 +206,22 @@ def covered_files(root: Path, cache_keys: Iterable[Any]) -> set[str]:
 
 
 def _input_files(path: Path) -> Iterator[Path]:
-    """Yield `path`, or for a directory the real path of every file below it, as cargo scans it."""
+    """Yield `path`, or for a directory the real path of every file below it, as cargo scans it.
+
+    Cargo follows directory links. Each real directory is read once, so a
+    link back to a parent ends the walk instead of repeating it.
+    """
 
     if not path.is_dir():
         yield path
         return
-    for directory, _, files in os.walk(path):
+    seen: set[str] = set()
+    for directory, subdirectories, files in os.walk(path, followlinks=True):
+        real = os.path.realpath(directory)
+        if real in seen:
+            subdirectories.clear()
+            continue
+        seen.add(real)
         yield from (Path(os.path.realpath(Path(directory) / name)) for name in files)
 
 
