@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import importlib
+import io
 import json
 import sys
 import types
@@ -74,6 +75,22 @@ def _ss58(account_id: bytes) -> str:
     return quip_cli._ss58(account_id)
 
 
+class TestDisplayPath:
+    """Short forms use forward slashes on every platform; Windows would otherwise print `~\\.quip\\...`."""
+
+    def test_below_the_working_directory_is_relative(self, quip_home) -> None:
+        _, project = quip_home
+        assert quip_cli._display_path(project / ".quip" / "keystores" / "probe.json") == ".quip/keystores/probe.json"
+
+    def test_below_home_starts_with_a_tilde(self, quip_home) -> None:
+        home, _ = quip_home
+        assert quip_cli._display_path(home / ".quip" / "keystores" / "work.json") == "~/.quip/keystores/work.json"
+
+    def test_elsewhere_is_the_path_as_the_platform_writes_it(self, quip_home, tmp_path) -> None:
+        other = tmp_path / "elsewhere" / "k.json"
+        assert quip_cli._display_path(other) == str(other)
+
+
 class TestMissingNetwork:
     def test_needs_a_network(self, chain, monkeypatch) -> None:
         create_account(level="user", seed=SEED_A)
@@ -123,7 +140,9 @@ class TestAccountList:
             "* work  user     ~/.quip/keystores/work.json  (override)"
         ]
 
-    def test_unexpandable_keystore_override_shows_as_given(self, chain) -> None:
+    def test_unexpandable_keystore_override_shows_as_given(self, chain, monkeypatch) -> None:
+        # A home named after the user, as on a real Windows profile: without it Windows does not guess at all.
+        monkeypatch.setenv("USERNAME", Path.home().name)
         result = quip("--keystore", "~nosuchuser-xq/key.json", "account", "list")
         assert result.exception is None or isinstance(result.exception, SystemExit), result.output
         assert "~nosuchuser-xq/key.json  (override)" in result.stdout
@@ -380,10 +399,38 @@ class TestOrdersAndStatus:
         assert data["state"] == line.split("\t")[1].split()[0]
         assert data["leader"] == (leader if front is not None else None)
 
+    def test_status_under_a_legacy_code_page_draws_the_frame_in_ascii(self, chain) -> None:
+        # cp1252 is what redirected output gets on a Western Windows; it has no box-drawing characters.
+        result = CliRunner(charset="cp1252").invoke(main, ["quip", "status", "1"])
+        assert result.exit_code == 0, result.output
+        assert result.exception is None
+        assert result.stdout.isascii()
+        assert result.stdout.startswith("+- Job order 1 receipt ---")
+        assert result.stdout.splitlines()[-1] == "+" + "-" * 70 + "+"
+
+    def test_status_redirected_as_on_windows_draws_the_frame_in_ascii(self, chain, monkeypatch) -> None:
+        """Redirected output on Windows is the ANSI code page with ``surrogateescape``, not CliRunner's ``strict``.
+
+        ``click.get_text_stream("stdout")`` asks for ``errors="strict"`` and so
+        wraps such a stream in a new UTF-8 one, while ``click.echo`` writes to
+        ``sys.stdout`` itself: the frame was judged against the wrong stream
+        and the write failed with ``UnicodeEncodeError``.
+        """
+        buffer = io.BytesIO()
+        monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(buffer, encoding="cp1250", errors="surrogateescape"))
+        with pytest.raises(SystemExit) as exit_info:
+            main(["quip", "status", "1"])
+        sys.stdout.flush()
+        assert exit_info.value.code in (0, None)
+        text = buffer.getvalue().decode("cp1250")
+        assert text.isascii()
+        assert text.startswith("+- Job order 1 receipt ---")
+
     def test_status_prints_the_receipt(self, chain) -> None:
         result = quip("status", "1")
         assert result.exit_code == 0, result.output
         assert result.stdout.startswith("╭─ Job order 1 receipt")
+        assert result.stdout.splitlines()[-1].startswith("╰─")
         data = json.loads(quip("--json", "status", "1").stdout)
         assert data.keys() == {"summary", "status", "solvers", "settlement"}
         assert data["summary"]["state"] == "open"

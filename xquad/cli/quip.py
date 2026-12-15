@@ -278,7 +278,7 @@ def status(opts: _Options, order_id: int, short: bool) -> None:
             _emit(summary)
             return
         if short or not opts.json:
-            click.echo(_short(summary) if short else str(receipt))
+            click.echo(_short(summary) if short else _framed(str(receipt)))
             return
         try:
             settlement = receipt.settlement()
@@ -573,12 +573,31 @@ def _describe(source: Any) -> str:
     return source.step
 
 
+def _framed(text: str) -> str:
+    """A boxed display as standard output can encode it: ASCII frame characters under a legacy code page.
+
+    The stream is the one ``click.echo`` writes to, which click may re-wrap
+    with an encoding other than ``sys.stdout``'s. ``errors=None`` asks for it
+    exactly: ``click.echo`` takes stdout with no errors mode, while the
+    default ``"strict"`` makes click wrap any stream whose mode differs, as
+    Windows' ``surrogateescape`` for redirected output does, in a new UTF-8
+    one that ``click.echo`` never writes to.
+    """
+    from xqsa.quip import display
+
+    return display.for_stream(text, click.get_text_stream("stdout", errors=None))
+
+
 def _display_path(path: Path) -> str:
-    """`path` relative to the working directory when below it, else with the home directory as `~`."""
+    """`path` relative to the working directory when below it, else with the home directory as `~`.
+
+    Both short forms use forward slashes on every platform, `~/.quip/keystore.json`
+    on Windows too; a path under neither directory is shown as the platform writes it.
+    """
     with contextlib.suppress(ValueError, OSError):
-        return str(path.relative_to(Path.cwd()))
+        return path.relative_to(Path.cwd()).as_posix()
     with contextlib.suppress(ValueError, RuntimeError):
-        return str(Path("~") / path.relative_to(Path.home()))
+        return (Path("~") / path.relative_to(Path.home())).as_posix()
     return str(path)
 
 
