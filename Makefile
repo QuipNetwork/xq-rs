@@ -9,7 +9,8 @@
         check-branch-containment check-main-direct-push \
         deps deps-miri deps-py deps-wasm \
         install-hooks \
-        lint lint-clippy lint-doc lint-deny-rs lint-deny-fixture lint-py check-uv-lock regen-uv-lock \
+        lint lint-clippy lint-doc lint-deny-rs lint-deny-fixture lint-py lint-deny-py \
+        lint-advisories-py lint-licenses-py check-uv-lock regen-uv-lock \
         fmt fmt-rs fmt-toml fmt-check fmt-check-rs fmt-check-toml fmt-py fmt-check-py \
         test test-unit-rs test-integ-rs test-doc test-miri test-py test-wasm test-substrate-fixture \
         test-quip test-quip-sign test-quip-e2e check-xqffi-fresh check-stubs check-cache-keys \
@@ -333,7 +334,7 @@ preflight-rs: lint-rust lint-deny-rs lint-deny-fixture test-rust test-wasm test-
 # an overlay environment `uv run --with` builds outside .venv/.
 # check-cache-keys is here on the same terms: the plain sync, then a
 # `cargo build -p xqffi` that touches only target/.
-preflight-py: fmt-check-toml check-uv-lock lint-python test-python check-stubs check-cache-keys
+preflight-py: fmt-check-toml check-uv-lock lint-deny-py lint-python test-python check-stubs check-cache-keys
 
 preflight-docs: check-docs-generated check-docs-handwritten
 
@@ -496,6 +497,25 @@ PYYAML_VERSION := 6.0.3
 # be kept in step with it.
 MYPY_VERSION := 2.4.0
 
+# Pinned pip-audit version for lint-advisories-py. Like mypy above it is not
+# a dev-group dependency: scripts/check-python-deps.py fetches it on demand
+# through `uvx pip-audit@$(PIP_AUDIT_VERSION)`, and nothing else pins it.
+#
+# The version pins pip-audit alone, so PIP_AUDIT_EXCLUDE_NEWER also holds
+# its dependencies to releases published before that date. Move it with
+# every version bump, to a date at least 7 days back (the dependency gate's
+# minimum release age).
+PIP_AUDIT_VERSION := 2.10.1
+PIP_AUDIT_EXCLUDE_NEWER := 2026-12-09
+
+# Pinned packaging version for PYDEPS below, whose SPDX identifier table the
+# license check reads. Same by-hand-with-uv.lock upkeep as RUFF_VERSION
+# above: test-py imports the script against the packaging uv.lock pins.
+# CERTIFI_VERSION is the CA bundle its PyPI requests verify against, under
+# the same upkeep.
+PACKAGING_VERSION := 26.2
+CERTIFI_VERSION := 2026.10.19
+
 # Pinned Vale version for check-docs-prose. The single source of truth for
 # it: the `vale` fragment in .gitlab/ci/setup.yml greps this line out of the
 # Makefile to build the release URL, the same Makefile-as-source-of-truth
@@ -566,7 +586,7 @@ fmt-check-py:
 
 # -- Lints ------------------------------------------------------------------
 
-lint: lint-clippy lint-doc lint-deny-rs lint-py fmt-check
+lint: lint-clippy lint-doc lint-deny-rs lint-py lint-deny-py fmt-check
 
 # Also the opcode-table check: compiling xqvm runs build.rs, and
 # parity.rs asserts the table it generates from xqvm/opcodes.yaml against
@@ -597,6 +617,25 @@ lint-deny-fixture:
 
 lint-py:
 	uvx ruff@$(RUFF_VERSION) check xqcp xqsa xqffi xquad examples scripts
+
+# The Python counterpart of lint-deny-rs: every package uv.lock pins, all
+# extras and groups included, held to python-deny.toml's advisory and
+# license policy (QUI-2715). scripts/check-python-deps.py's header says how
+# each check decides. Both read the network (pip-audit's advisory services
+# and PyPI's metadata), and neither syncs the project, so they stay off
+# deps-py and its maturin build like lint-py above. Pinned to 3.13 for the
+# reason VERPY is: the script needs tomllib.
+PYDEPS := uv run --no-project --isolated --python 3.13 --with packaging==$(PACKAGING_VERSION) \
+	--with certifi==$(CERTIFI_VERSION) python scripts/check-python-deps.py
+
+lint-deny-py: lint-advisories-py lint-licenses-py
+
+lint-advisories-py:
+	$(PYDEPS) advisories --pip-audit-version $(PIP_AUDIT_VERSION) \
+		--pip-audit-exclude-newer $(PIP_AUDIT_EXCLUDE_NEWER)
+
+lint-licenses-py:
+	$(PYDEPS) licenses
 
 # `uv lock --check` is read-only -- it is an alias of `uv sync --locked`
 # with no environment sync at all, and fails when uv.lock is stale

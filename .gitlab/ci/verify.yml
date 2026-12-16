@@ -1,9 +1,10 @@
 # Verify phase -- does the workspace match what it is required to match?
 # Rust lint/policy checks (formatting, clippy, rustdoc, cargo-deny, the
 # changelog smoke render, the atomic spec-MR guard, the commit-message
-# guard), the Python lint (ruff) and the fresh-xqffi-cdylib guarantee all
-# live here -- see setup.yml's verify-vs-test header for
-# what makes these `verify` jobs rather than `test` jobs.
+# guard), the Python lint (ruff), the Python dependency gate (pip-audit
+# and licenses) and the fresh-xqffi-cdylib guarantee all live here --
+# see setup.yml's verify-vs-test header for what makes these `verify`
+# jobs rather than `test` jobs.
 #
 # Reuses the workspace's `make` targets so the CI definition and the
 # local workflow stay identical. Changing a lint rule means updating the
@@ -238,15 +239,20 @@ verify:policy:
 # `make lint-py` / `make fmt-check-py` run ruff only, through a separately
 # pinned `uvx` install (see the Makefile's RUFF_VERSION) -- neither needs
 # the project synced, so this stays off `.python` and its maturin build
-# of xqffi's cdylib.
+# of xqffi's cdylib. `make lint-deny-py` is the Python side of cargo-deny
+# (QUI-2715): pip-audit at the Makefile's PIP_AUDIT_VERSION over every
+# package uv.lock pins, then each one's PyPI license against
+# python-deny.toml. It reads the lock and the network only, so it fits
+# the same sync-free job.
 verify:python:
     stage: verify
     extends: .python-tools
     needs:
         - job: dependency-gate
           optional: true
-    # 10m: no compile anywhere in the job -- a cold run only fetches uv
-    # and the pinned ruff. See setup.yml's "Job timeouts" section.
+    # 10m: no compile anywhere in the job -- a cold run only fetches uv,
+    # the pinned ruff and pip-audit, and one PyPI metadata request per
+    # locked package. See setup.yml's "Job timeouts" section.
     timeout: 10m
     script:
         - make -k lint-py
@@ -256,6 +262,7 @@ verify:python:
         # PATH only, no project sync, so it fits this cheap job rather
         # than a synced one like `.python` or the new `verify:xqffi`.
         - make -k check-uv-lock
+        - make -k lint-deny-py
 
 # Fresh-xqffi-cdylib guarantee (QUI-1199). `xquad/__init__.py` eagerly
 # imports `vm`/`asm`/`program`/`checker`, each doing a top-level `from

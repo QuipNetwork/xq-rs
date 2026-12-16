@@ -111,6 +111,18 @@ If either check fails, regenerate the lock (`cargo check`,
 `make regen-uv-lock` runs the pinned uv; a plain `uv lock` with a newer uv
 rewrites `uv.lock` to a lock revision CI's uv does not flag.
 
+The locked Python packages are also held to a dependency policy, the
+counterpart of `cargo deny check` for the Rust graph. `make lint-deny-py`
+audits every package in `uv.lock`, all extras and groups included, with
+pip-audit, and checks each one's PyPI license against `python-deny.toml`.
+Both fail the build: an advisory not listed under `[advisories].ignore`, a
+license outside `[licenses].allow`, or a waiver that no longer matches
+anything in the lock. When the metadata states no SPDX license, read the
+package's LICENSE file and record it as a `[licenses].clarify` entry for
+the locked version; bumping that package means re-reading the file.
+`scripts/check-python-deps.py` documents the resolution order. It runs in
+`make preflight-py` and in CI's `verify:python`.
+
 Tool-version pins live in the Makefile rather than in CI configuration.
 `RUFF_VERSION` and `UV_VERSION` are each read out of the Makefile with `sed`,
 by `.githooks/pre-commit` and by `.gitlab/ci/setup.yml` respectively, rather
@@ -123,7 +135,10 @@ PATH. `make check-uv-lock` warns (it does not fail) when that differs from
 the pin, because a resolver difference between two uv versions otherwise
 shows up as `uv.lock` looking stale locally while CI is green, or the
 reverse. `PYYAML_VERSION` pins the isolated `uv run`
-environment the documentation generator uses and is consumed only within the
+environment the documentation generator uses. `PIP_AUDIT_VERSION` pins the
+pip-audit `make lint-deny-py` runs, `PIP_AUDIT_EXCLUDE_NEWER` the date its
+dependencies resolve at, and `PACKAGING_VERSION` and `CERTIFI_VERSION` the two
+libraries the check itself imports. All of them are consumed only within the
 Makefile. Cargo-installed tool versions (`taplo`, `cargo-deny`,
 `cargo-nextest`, `mdbook`, `git-cliff`, `wasm-pack`, `cargo-zigbuild`) are
 pinned separately in `scripts/cargo-tools.lock`, read directly by
@@ -138,7 +153,7 @@ single-language MR can run just its half:
 ```sh
 make preflight          # everything below, in one shot
 make preflight-rs       # fmt, clippy, rustdoc, deny (root + pallet fixture), unit/integration/doc tests + vectors, coverage report, wasm, pallet fixture
-make preflight-py       # taplo, ruff format + lint, pytest, example smoke, uv.lock freshness, xqffi stubs
+make preflight-py       # taplo, uv.lock freshness, pip-audit + licenses, ruff format + lint, pytest, example smoke, xqffi stubs
 make preflight-docs     # generated-doc freshness, docs drift, README length, prose (fetches the pinned vale)
 make preflight-policy   # changelog render, release-notes scoping and filters, atomic spec-MR and commit-message guards
 ```

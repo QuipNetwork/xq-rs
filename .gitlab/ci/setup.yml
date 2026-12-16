@@ -383,12 +383,13 @@
 # CACHE WRITERS: both current consumers (verify:python, docs:generated)
 # write DIFFERENT content into this same `.uv-cache/` bucket and neither is
 # a subset of the other, so both must stay pushers. verify:python's `uvx
-# ruff@...` (via lint-py / fmt-check-py) caches ruff's own isolated tool
-# venv; docs:generated's `uv run --no-project --isolated --with
-# pyyaml==...` (the Makefile's DOCSGEN -- `--isolated` only isolates the
-# venv from project/workspace discovery, it does not bypass the package
-# cache) caches PyYAML instead. Making either one `policy: pull` would mean
-# that package is never cached at all, not just cached less often.
+# ruff@...` (via lint-py / fmt-check-py) and `uvx pip-audit@...` (via
+# lint-deny-py) cache those tools' isolated venvs; docs:generated's `uv
+# run --no-project --isolated --with pyyaml==...` (the Makefile's DOCSGEN
+# -- `--isolated` only isolates the venv from project/workspace
+# discovery, it does not bypass the package cache) caches PyYAML
+# instead. Making either one `policy: pull` would mean that package is
+# never cached at all, not just cached less often.
 .python-tools:
     before_script:
         - !reference [.fragments, uv]

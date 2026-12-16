@@ -33,13 +33,13 @@ make install-hooks    # point git at .githooks/ pre-commit hook
 # Preflight (run locally exactly what CI enforces; N/A a language you didn't touch)
 make preflight         # preflight-rs + preflight-py + preflight-docs + preflight-policy
 make preflight-rs      # fmt, clippy, rustdoc, deny (root + pallet fixture), unit/integration/doc tests + vectors, coverage report, wasm, pallet fixture
-make preflight-py      # taplo, ruff format + lint, pytest, example smoke, uv.lock freshness, xqffi stubs, cache-keys
+make preflight-py      # taplo, uv.lock freshness, pip-audit + licenses, ruff format + lint, pytest, example smoke, xqffi stubs, cache-keys
 make preflight-docs    # generated-doc freshness + docs drift + README length + prose (fetches the pinned vale)
 make preflight-release # crate packaging dry-run + the xquad Python dist (needs maturin/twine/uv/zig; not in `preflight`)
 
 # Rust
 make fmt              # cargo fmt + taplo fmt + ruff format
-make lint             # lint-clippy + lint-doc + lint-deny-rs + lint-py + fmt-check
+make lint             # lint-clippy + lint-doc + lint-deny-rs + lint-py + lint-deny-py + fmt-check
 make lint-clippy      # cargo clippy --workspace --all-targets --all-features -- -D warnings
 make lint-doc         # RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 make lint-deny-rs     # cargo deny check
@@ -64,6 +64,7 @@ make lint-py          # ruff check across all Python packages
 make test-py          # pytest xqcp/tests xqsa/tests xquad/tests scripts/tests
 make check-uv-lock     # uv lock --check -- fails if uv.lock is stale against pyproject.toml
 make regen-uv-lock     # uv lock with the pinned UV_VERSION; never a plain `uv lock`
+make lint-deny-py      # pip-audit + license check over every uv.lock package, against python-deny.toml
 make check-xqffi-fresh # uv sync --extra dwave + import xquad -- asserts the xqffi cdylib is
                        # fresh; mutates .venv/, re-run `make deps-py` afterwards
 make check-stubs      # mypy stubtest + fault docstrings -- the xqffi .pyi stubs match the built module
@@ -268,6 +269,7 @@ After modifying files, run `make fmt` to format everything, or the per-file equi
   - If not compatible, look for compatible alternatives in `crates.io`.
   - If there are no alternatives, write yourself a code that will fulfill the same needs.
   - Update `NOTICE` file accordingly as the library added to the project.
+  - Python dependencies follow the same rule through `make lint-deny-py` and `python-deny.toml`: a compatible license goes in its `allow` list, a package whose metadata states no SPDX license, or leaves out components its wheel bundles, gets a `clarify` entry, for the locked version, read from its LICENSE files.
 
 ### Staff-Level Responsibilities
 
@@ -307,6 +309,7 @@ Control flow, stack/register I/O, arithmetic (including `SQR`, `ABS`, `INC`, `DE
 ### Dependencies & Environment
 
 - **Dependencies:** manage via the repo-root `pyproject.toml`, the one Python project. It is the `xquad` distribution, built by maturin: `[project]` carries the dependencies and extras of all four packages, `[tool.maturin]` what goes into the wheel, and `[dependency-groups]` the dev-tool pins (maturin, pytest, pyyaml, ruff). There is no per-package `pyproject.toml`. Never modify the dev-dep pins without explicit user approval.
+- **Dependency policy:** `make lint-deny-py` holds every package in `uv.lock` (all extras and groups) to `python-deny.toml`, the Python counterpart of `deny.toml`: it fails on any pip-audit advisory and on any license outside the allow list. Fix an advisory by bumping the package with `uvx uv@<UV_VERSION> lock --upgrade-package <name>`; add an `ignore` entry only when no fixed release resolves, with the reason. Entries that match nothing in the lock fail the check, so remove a waiver together with the package it waived.
 - **Virtual environment:** always use the repo's `.venv/` managed by `uv sync`. Never install packages globally or create ad-hoc venvs. Invoke scripts and tests through the `make` targets or `uv run`, which picks up the packages without a manual activation step. The project installs editable, so a Python edit anywhere (including the `xqffi` shim and `.pyi` stubs in `xqffi/`) is live with no reinstall. The root `pyproject.toml` lists the cdylib's Rust inputs as uv `cache-keys`, so any `uv sync` or `uv run` rebuilds `xqffi` after a Rust edit in `xqffi`, `xqvm` or `xqasm`; uv compares modification times, so a copy that keeps an old mtime over new content is not seen. `make check-cache-keys` fails when the build reads a workspace file that list does not match, so a new build script, path crate or `include_str!` target gets a key in the same change. maturin writes the compiled extension to `xqffi/xqffi.*.so` in the tree (gitignored); if it is deleted while `.venv/` stays, `uv sync` sees nothing to do and `import xqffi` fails, so `scripts/ensure-xqffi.sh` reinstalls the project when the file is missing; `make deps-py` and every target that runs its own `uv sync` call it (`uv sync --reinstall-package xquad` by hand). It cannot be a non-editable install: with `xqffi/__init__.py` at the repo root, Python run from the root imports the source tree ahead of site-packages. The make targets pass `--no-sync` to skip a second resolve after their own sync. For an extra, `uv sync --extra <name>`, then `uv run ...`; `uv run` keeps an installed extra, but a plain `uv sync`, including the one in `make deps-py` and `make test-py`, removes it again.
 - **Setup:** `make deps-py` runs `uv sync`, which builds `xqffi` through maturin with `cargo --locked` (the root `pyproject.toml`'s `config-settings-package`, keyed on `xquad`). The editable install's `.pth` puts the repo root on `sys.path`. Re-run after pulls that touch Rust sources or Python deps.
 
@@ -379,7 +382,7 @@ happened to share a stage barrier and nothing else:
 
 | Phase | Question it answers | What it covers |
 | --- | --- | --- |
-| `verify` | Does the workspace match what it's required to match? | clippy, rustdoc, cargo-deny (root workspace and pallet fixture), ruff, `uv.lock` freshness, the fresh-xqffi-cdylib check, the xqffi type-stub check, the uv cache-keys completeness check, atomic spec-MR guard, commit-message guard, merge-request-title guard, branch containment guard, changelog render and filter check |
+| `verify` | Does the workspace match what it's required to match? | clippy, rustdoc, cargo-deny (root workspace and pallet fixture), ruff, `uv.lock` freshness, Python advisories and licenses (pip-audit, `python-deny.toml`), the fresh-xqffi-cdylib check, the xqffi type-stub check, the uv cache-keys completeness check, atomic spec-MR guard, commit-message guard, merge-request-title guard, branch containment guard, changelog render and filter check |
 | `test` | Does the workspace do what it should when executed? | unit, integration, doc tests, the specification vectors and their coverage report (Rust); pytest and example smoke tests (Python); Quip signing-layer tests; WASM no_std tests; Substrate pallet fixture; the Python suite and the signing-layer tests on native Windows |
 | `hardware` | Does it work on real hardware? | CUDA, D-Wave QPU, and Metal solver tests on real hardware (protected refs only) |
 | `docs` | Is the documentation correct and buildable? | generated-docs freshness, docs drift guard, package README length guard, mdbook build, GitLab Pages publish (release tags only) |
