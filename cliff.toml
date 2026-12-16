@@ -106,14 +106,19 @@ topo_order   = false
 sort_commits = "newest"
 
 # The release notes are a public page (the GitLab Release, mirrored to
-# GitHub), so no ticket id reaches them. Preprocessors rewrite the raw
-# message before it is parsed: the first drops a parenthesised list,
-# `(QUI-12)` or `(QUI-12, QUI-34)`, the second any id left in running
+# GitHub), so no ticket id reaches them, in any case. Preprocessors
+# rewrite the raw message before it is parsed. The first removes a
+# ticket footer line whole (`Fixes QUI-12`, `Refs: QUI-12, QUI-34`):
+# stripping only the id would leave a bare `Fixes:` footer, and
+# git-cliff then misses a `BREAKING CHANGE:` footer below it. The second
+# drops a bracketed group that holds an id, `(QUI-12)`,
+# `(QUI-12 and QUI-34)`, `[QUI-12]`, the third any id left in running
 # text. `release:notes` fails rather than publish a page that still
 # carries one (scripts/release-page.py).
 commit_preprocessors = [
-    { pattern = '[ \t]*\((?:QUI-\d+(?:,[ \t]*)?)+\)', replace = "" },
-    { pattern = '[ \t]*\bQUI-\d+\b', replace = "" },
+    { pattern = '(?mi)^(?:fixes|implements|closes|refs|part of):?[ \t]+#?QUI-\d+(?:,[ \t]*#?QUI-\d+)*[ \t]*$\n?', replace = "" },
+    { pattern = '(?i)[ \t]*[(\[][^()\[\]\n]*\bQUI-\d+\b[^()\[\]\n]*[)\]]', replace = "" },
+    { pattern = '(?i)[ \t]*\bQUI-\d+\b', replace = "" },
 ]
 
 # Conventional-commit type -> Keep-a-Changelog section. `chore`,
@@ -154,10 +159,13 @@ commit_parsers = [
     { message = '(?ms)\Adeprecate(\([^)]*\))?(!:|:.*^BREAKING[ -]CHANGE:)', group = "Deprecated" },
     { message = '(?ms)\A[a-z]+(\([^)]*\))?(!:|:.*^BREAKING[ -]CHANGE:)', group = "Changed" },
     # Off the page by the author's choice: a `Changelog: skip` trailer
-    # (CONTRIBUTING.md, "Release notes"). Matched on the whole message,
-    # not as a footer: a `Fixes QUI-NNN` line above it is no valid
-    # footer, and makes git-cliff read the trailer's paragraph as body.
-    { message = '(?m)^[Cc]hangelog: ?skip$', skip = true },
+    # (CONTRIBUTING.md, "Release notes"), in any case, in the message's
+    # last paragraph. Matched on the whole message, not as a footer: a
+    # ticket line above it would make git-cliff read the trailer's
+    # paragraph as body. The ticket-footer preprocessor has removed
+    # such a line by now, so a ticket paragraph after the trailer leaves
+    # it last.
+    { message = '(?mi)^changelog:[ \t]*skip[ \t]*$(?:\n[^\n]+)*\n*\z', skip = true },
     # Internal scopes, whatever the type: CI, repository scripts, plans,
     # agent config and the conformance harness are not part of what a
     # release ships.

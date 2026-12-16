@@ -94,7 +94,8 @@ Before cutting a tag:
    relevant feature branch and re-merge before cutting the tag. The
    page adds the release summary and the package sections around this
    render; `make release-page VERSION=vX.Y.Z SUMMARY=<file>` prints it
-   whole, with the summary read from that file.
+   whole, with the summary read from that file the way the tag will
+   take it.
 5. **Run the release checks locally** before pushing with
    `make check-release` (or `make preflight-release`, the same thing
    under a preflight-shaped name; it is deliberately kept out of plain
@@ -480,7 +481,9 @@ the merge request afterwards changes nothing. Below it come the
 packages, the install line, the documentation link, the changelog
 folded into `<details>`, and the diff link to the previous release.
 A merge request merged without a summary still tags and publishes, with
-this in the summary's place:
+this in the summary's place; so does one whose summary names a ticket
+id, because the tag is public and the packages publish before the page
+is checked:
 
 > **Release summary missing.** This page was published without its
 > summary. Maintainers: add it by hand (RELEASING.md, "Release page").
@@ -491,8 +494,8 @@ title and body, with nothing to run; it has taken 40 to 50 minutes
 after the tag. Check it with `gh release view vX.Y.Z -R QuipNetwork/xquad`.
 
 To fix a page -- the placeholder, an entry that should not be listed,
-or a `release:notes` that failed on a ticket id in the summary or on a
-lightweight tag, which carries no summary -- build it again with the
+or a `release:notes` that failed on a ticket id or on a lightweight
+tag, which carries no summary -- build it again with the
 summary in a file, edit what remains, and replace the GitLab release
 with a token that can edit releases:
 

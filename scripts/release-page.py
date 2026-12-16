@@ -42,7 +42,7 @@
 #
 # Stdlib only: run through the Makefile's VERPY, with no project install.
 #
-# Usage: release-page.py VERSION CHANGELOG [--summary FILE] [--prev TAG]
+# Usage: release-page.py VERSION CHANGELOG [--summary FILE]
 
 from __future__ import annotations
 
@@ -65,7 +65,7 @@ PLACEHOLDER = (
     'Maintainers: add it by hand (RELEASING.md, "Release page").'
 )
 
-TICKET_ID = re.compile(r"QUI-\d+")
+TICKET_ID = re.compile(r"QUI-\d+", re.IGNORECASE)
 STABLE_TAG = re.compile(r"v\d+\.\d+\.\d+")
 
 
@@ -176,7 +176,7 @@ def build(version: str, prev: str, summary: str, log: str) -> str:
         f"**Full diff**: [{prev}...v{version}]({REPO}/-/compare/{prev}...v{version})",
     ]
     page = "\n".join(lines) + "\n"
-    leaks = sorted(set(TICKET_ID.findall(page)), key=lambda t: int(t.removeprefix("QUI-")))
+    leaks = sorted(set(TICKET_ID.findall(page)), key=lambda t: int(t.partition("-")[2]))
     if leaks:
         raise PageError(
             "ticket ids on the public page: "
@@ -192,14 +192,13 @@ def main(argv: list[str]) -> int:
     parser.add_argument("version", help="the release tag, vX.Y.Z")
     parser.add_argument("changelog", type=Path, help="git-cliff's render of the release (STRIP=all)")
     parser.add_argument("--summary", type=Path, help="the summary to use in place of the tag message")
-    parser.add_argument("--prev", help="the previous release tag, in place of the git lookup")
     args = parser.parse_args(argv)
 
     try:
         if not STABLE_TAG.fullmatch(args.version):
             raise PageError(f"{args.version!r} is not a release tag (vX.Y.Z); prereleases get no page")
         summary = args.summary.read_text(encoding="utf-8") if args.summary else tag_summary(args.version)
-        prev = args.prev or previous_release(args.version)
+        prev = previous_release(args.version)
         page = build(args.version.removeprefix("v"), prev, summary, args.changelog.read_text(encoding="utf-8"))
     except (PageError, OSError) as exc:
         print(f"error: release-page: {exc}", file=sys.stderr)

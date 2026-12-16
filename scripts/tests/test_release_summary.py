@@ -81,6 +81,27 @@ def test_falls_back_to_the_placeholder(description: str) -> None:
     assert "placeholder" in result.stderr
 
 
+@pytest.mark.parametrize("summary", ["Fixes QUI-12.", "Work from feature/qui-1896."], ids=["upper", "lower"])
+def test_a_ticket_id_gives_the_placeholder(summary: str) -> None:
+    # The tag is public and the packages publish before release:notes
+    # can check the page, so the id never reaches the tag.
+    result = summarize(f"{START}\n{summary}\n{END}\n")
+    assert result.stdout == PLACEHOLDER + "\n"
+    assert "ticket ids" in result.stderr
+
+
+def test_an_unclosed_comment_keeps_the_rest_of_the_summary() -> None:
+    body = "Use `<!--` to open a comment.\n\n### Breaking changes\n\n- something important"
+    result = summarize(f"{START}\n{body}\n{END}\n")
+    assert result.stdout == body + "\n"
+    assert "never closed" in result.stderr
+
+
+def test_an_unclosed_comment_after_a_closed_one_keeps_only_its_own_text() -> None:
+    result = summarize(f"{START}\n<!-- note -->\nA <!-- x --> b <!-- open\nmore\n{END}\n")
+    assert result.stdout == "A  b <!-- open\nmore\n"
+
+
 def test_a_long_description_after_the_markers_is_read_to_the_end() -> None:
     # Far past a pipe buffer: stopping at the end marker would leave the
     # writer to die of SIGPIPE, and pipefail would fail the tag with it.

@@ -23,11 +23,14 @@
 # repository's history through the repository's own cliff.toml and
 # checks every entry that reaches the page and the group it lands in:
 #
-#   - ticket ids are stripped from subjects, in any position;
+#   - ticket ids are stripped from subjects, in any position and any
+#     case, and a ticket footer line goes whole, so it cannot hide a
+#     `BREAKING CHANGE:` footer below it;
 #   - the types chore, style, test, ci, build and release are left out,
 #     and so are the scopes ci, scripts, plan, agents and conformance
 #     under any type, and any commit with a `Changelog: skip` trailer,
-#     wherever it sits among the footers;
+#     in any case, wherever it sits in the last paragraph, but not a
+#     commit that names the trailer higher up in its body;
 #   - a breaking change (`!` or a `BREAKING CHANGE:` footer) is always
 #     listed, in its type's group, or in Changed for a type the
 #     changelog drops -- never under a raw `### Ci` heading.
@@ -68,6 +71,9 @@ messages=(
     "feat(xqvm): add a thing (QUI-12)"
     "fix(xqsa): fix two things (QUI-12, QUI-34)"
     "feat: add the QUI-167 sweep"
+    "fix(xqsa): fix a pair (QUI-12 and QUI-13)"
+    "fix(xqsa): fix one more [QUI-12]"
+    "feat: carry the qui-1896 page (qui-12)"
     $'fix: keep me\n\nFixes QUI-56'
     "perf(xqvm): speed up a loop"
     "refactor(xqsa): split a module"
@@ -82,6 +88,8 @@ messages=(
     "fix(conformance): an internal harness fix"
     $'fix(xqsa): a fixup\n\nChangelog: skip'
     $'fix(xqsa): a fixup under a ticket line\n\nFixes QUI-78\nChangelog: skip\nSigned-off-by: A <a@example.com>'
+    $'fix(xqsa): a fixup above a ticket line\n\nChangelog: Skip\n\nFixes QUI-79'
+    $'fix(xqsa): name the trailer in the body\n\nThe old way was\nChangelog: skip\nand it is gone.\n\nSigned-off-by: A <a@example.com>'
     "chore: bump something"
     "style: reformat something"
     "test: cover something"
@@ -96,11 +104,16 @@ messages=(
     "docs!: rewrite the guide"
     "security(xqsa)!: harden a thing"
     "deprecate!: retire a thing"
+    $'fix(xqvm): break under a ticket footer\n\nFixes: QUI-12\nBREAKING CHANGE: gone'
+    $'fix(xqvm): break under a bare ticket line\n\nFixes QUI-13\nBREAKING CHANGE: gone'
 )
 expected=(
     "Added|- **xqvm**: Add a thing"
     "Fixed|- **xqsa**: Fix two things"
     "Added|- Add the sweep"
+    "Fixed|- **xqsa**: Fix a pair"
+    "Fixed|- **xqsa**: Fix one more"
+    "Added|- Carry the page"
     "Fixed|- Keep me"
     "Performance|- **xqvm**: Speed up a loop"
     "Changed|- **xqsa**: Split a module"
@@ -116,6 +129,8 @@ expected=(
     ""
     ""
     ""
+    "Fixed|- **xqsa**: Name the trailer in the body"
+    ""
     ""
     ""
     ""
@@ -129,6 +144,8 @@ expected=(
     "Documentation|- Rewrite the guide **[BREAKING]**"
     "Security|- **xqsa**: Harden a thing **[BREAKING]**"
     "Deprecated|- Retire a thing **[BREAKING]**"
+    "Fixed|- **xqvm**: Break under a ticket footer **[BREAKING]**"
+    "Fixed|- **xqvm**: Break under a bare ticket line **[BREAKING]**"
 )
 [[ "${#messages[@]}" -eq "${#expected[@]}" ]] || die "messages and expected entries differ in length"
 
@@ -169,7 +186,7 @@ if [[ "${actual}" != "${want}" ]]; then
     diff <(printf '%s\n' "${want}") <(printf '%s\n' "${actual}") | sed 's/^/  /' >&2 || true
     status=1
 fi
-if grep -q 'QUI-' <<< "${rendered}"; then
+if grep -qi 'QUI-' <<< "${rendered}"; then
     echo "FAIL: a ticket id survived into the release notes" >&2
     status=1
 fi

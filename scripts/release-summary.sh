@@ -25,11 +25,17 @@
 # message; release:notes reads the tag message back as the top of the
 # GitLab Release page.
 #
-# Never fails on content. When the markers are missing, or hold nothing
-# but comments and whitespace, it prints PLACEHOLDER and warns on
-# stderr: a release merge must always produce its tag, and a page with a
-# visible "summary missing" notice is the signal to add one by hand
-# (RELEASING.md, "Release page").
+# Never fails on content. When the markers are missing, hold nothing but
+# comments and whitespace, or hold a ticket id, it prints PLACEHOLDER and
+# warns on stderr: a release merge must always produce its tag, and a
+# page with a visible "summary missing" notice is the signal to add one
+# by hand (RELEASING.md, "Release page"). A ticket id is caught here, not
+# on the page, because the tag is public and the packages publish before
+# release:notes runs; the merge request's own pipeline cannot check it,
+# since GitLab passes only the first 2700 characters of a description to
+# CI and the summary sits below them. A `<!--` that nothing closes before
+# the end marker is kept as text, with a warning, rather than dropping
+# the rest of the summary.
 #
 # Usage: release-summary.sh < description.md
 #
@@ -43,7 +49,9 @@ PLACEHOLDER='**Release summary missing.** This page was published without its su
 # line endings, and a stray CR would keep a marker line from matching.
 summary=$(tr -d '\r' | awk '
     # Drop every <!-- ... --> span, across lines. A line that held
-    # nothing but comment is dropped whole rather than left blank.
+    # nothing but comment is dropped whole rather than left blank. When a
+    # comment opens and stays open, `rest` keeps its raw text from the
+    # `<!--` on, in case the end marker comes before its `-->`.
     function uncomment(line,    out, at) {
         out = ""
         while (line != "") {
@@ -57,8 +65,10 @@ summary=$(tr -d '\r' | awk '
                 if (at == 0) { out = out line; line = ""; break }
                 out = out substr(line, 1, at - 1)
                 line = substr(line, at + 4)
+                rest = "<!--" line
                 in_comment = 1
                 had_comment = 1
+                opened = 1
             }
         }
         return out
@@ -68,10 +78,28 @@ summary=$(tr -d '\r' | awk '
     # long description, and under pipefail that SIGPIPE fails the tag.
     done { next }
     /^[ \t]*<!--[ \t]*release-notes:start[ \t]*-->[ \t]*$/ { inside = 1; in_comment = 0; next }
-    /^[ \t]*<!--[ \t]*release-notes:end[ \t]*-->[ \t]*$/ { if (inside) done = 1; next }
+    /^[ \t]*<!--[ \t]*release-notes:end[ \t]*-->[ \t]*$/ {
+        if (!inside) next
+        # An unclosed comment would drop everything after its `<!--`
+        # (one written in a code span, say): put back the raw lines
+        # from where it opened.
+        if (in_comment) {
+            print "warning: a <!-- in the release summary is never closed -- keeping it and the text after it" > "/dev/stderr"
+            n = kept
+            for (i = 1; i <= held; i++) lines[++n] = raw[i]
+        }
+        done = 1
+        next
+    }
     inside {
         had_comment = 0
+        opened = 0
+        before = n
         text = uncomment($0)
+        if (in_comment) {
+            if (opened) { kept = before; held = 0; raw[++held] = text rest }
+            else raw[++held] = $0
+        }
         if (had_comment && text ~ /^[ \t]*$/) next
         lines[++n] = text
     }
@@ -87,8 +115,12 @@ summary=$(tr -d '\r' | awk '
     }
 ')
 
+ids=$(printf '%s\n' "$summary" | grep -Eoi 'QUI-[0-9]+' | sort -u | tr '\n' ' ' || true)
 if [ -z "$summary" ]; then
     echo "warning: no release summary between the release-notes markers -- tagging with the placeholder" >&2
+    printf '%s\n' "$PLACEHOLDER"
+elif [ -n "$ids" ]; then
+    echo "warning: the release summary names ticket ids (${ids% }) and the tag is public -- tagging with the placeholder" >&2
     printf '%s\n' "$PLACEHOLDER"
 else
     printf '%s\n' "$summary"

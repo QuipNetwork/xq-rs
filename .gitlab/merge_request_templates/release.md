@@ -96,7 +96,8 @@ merge time.
      removal version; `### Known issues`.
 
      The page is public: no ticket ids and no merge request links.
-     release:notes refuses to publish a page that carries a ticket id.
+     A summary that names a ticket id is replaced by the placeholder
+     below when the tag is made, since the tag is public too.
      Left empty, the page goes out with a "Release summary missing"
      notice in this place. Anyone may fill this slot, an agent included;
      judging it is the box above. -->

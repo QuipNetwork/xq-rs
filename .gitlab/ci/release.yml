@@ -18,8 +18,11 @@
 #   release:pypi       tag only -- publishes the xquad distribution
 #                      to PyPI: the Linux wheels and sdist it builds,
 #                      plus release:macos-wheels' two wheels.
-#   release:notes      NON-RC tag only -- renders git-cliff notes and
-#                      creates the GitLab Release page. The one job in
+#   release:notes      NON-RC tag only -- creates the GitLab Release
+#                      page: the release summary from the tag message,
+#                      the packages, install line and documentation
+#                      link, the git-cliff changelog and the diff link
+#                      (scripts/release-page.py). The one job in
 #                      this chain that does not run on an rc tag: rc
 #                      crates and wheels still publish, only the Release
 #                      page is skipped (QUI-1096 -- see the job's own
@@ -79,8 +82,9 @@
 #   4. The tag push triggers the rest of this pipeline as normal.
 #      release:validate runs again on the tag, then release:crates,
 #      then release:pypi, then -- on a non-rc tag only -- release:notes
-#      creates the GitLab Release page with git-cliff notes once
-#      artefacts are live. An rc tag stops after release:pypi.
+#      creates the GitLab Release page once artefacts are live, topped
+#      by the release summary auto-tag froze into the tag message. An
+#      rc tag stops after release:pypi.
 #
 #   Prerequisite: GITLAB_API_TOKEN (project access token, api scope)
 #   must be set in Settings -> CI/CD -> Variables (masked).

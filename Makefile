@@ -1214,11 +1214,16 @@ changelog-release:
 # release tag, where the summary is the tag's message. Before the tag
 # exists, preview the page from the release MR's summary saved to a file:
 #   make release-page VERSION=vX.Y.Z SUMMARY=summary.md
-# Without SUMMARY on an untagged VERSION it fails, rather than guess.
+# The file goes through scripts/release-summary.sh first, between the two
+# markers, so the preview shows what release:auto-tag would freeze into
+# the tag: comments dropped, and the placeholder for an empty summary or
+# one that names a ticket id. Without SUMMARY on an untagged VERSION it
+# fails, rather than guess.
 #
 # VERSION and SUMMARY reach the shell through the environment, for the
 # reason changelog-release's comment gives. The changelog is rendered to
-# target/release-notes.md, gitignored, and overwritten on every run.
+# target/release-notes.md and the summary to target/release-summary.md,
+# both gitignored and overwritten on every run.
 release-page: export VERSION := $(VERSION)
 release-page: export SUMMARY := $(SUMMARY)
 release-page:
@@ -1230,5 +1235,13 @@ release-page:
 	mkdir -p target; \
 	$(MAKE) -s --no-print-directory changelog-release STRIP=all OUTPUT=target/release-notes.md; \
 	set -- "$${VERSION}" target/release-notes.md; \
-	if [ -n "$${SUMMARY}" ]; then set -- "$$@" --summary "$${SUMMARY}"; fi; \
+	if [ -n "$${SUMMARY}" ]; then \
+		if [ ! -f "$${SUMMARY}" ]; then \
+			echo "error: SUMMARY=$${SUMMARY} is not a file" >&2; \
+			exit 2; \
+		fi; \
+		{ echo '<!-- release-notes:start -->'; cat "$${SUMMARY}"; echo; echo '<!-- release-notes:end -->'; } \
+			| bash scripts/release-summary.sh > target/release-summary.md; \
+		set -- "$$@" --summary target/release-summary.md; \
+	fi; \
 	$(VERPY) scripts/release-page.py "$$@"

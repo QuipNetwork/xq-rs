@@ -128,6 +128,11 @@ def test_a_ticket_id_fails_the_page() -> None:
         release_page.build("1.1.0", "v1.0.0", "Fixes QUI-345 and QUI-12.", CHANGELOG)
 
 
+def test_a_lowercase_ticket_id_fails_the_page() -> None:
+    with pytest.raises(release_page.PageError, match="qui-1896"):
+        release_page.build("1.1.0", "v1.0.0", "Work from feature/qui-1896.", CHANGELOG)
+
+
 @pytest.mark.skipif(sys.platform == "win32", reason="drives a bash script; native Windows has none")
 def test_the_placeholder_matches_the_one_the_tag_carries() -> None:
     result = subprocess.run(
