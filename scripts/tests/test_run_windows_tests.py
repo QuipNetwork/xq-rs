@@ -26,6 +26,10 @@ files as text, so they hold the script to the Makefile on any platform.
 The rest hold the script and the `test:windows` job to each other on what a
 run may take from the persistent `hopper` host (QUI-2713): tools only from
 the build directory, and no cache restored on protected refs or tags.
+
+The checks on the job read parsed YAML. The checks on the script are text
+guards: they catch a line that was removed or moved, not one that no longer
+does what it says. Only a run of the job on `hopper` shows that.
 """
 
 from __future__ import annotations
@@ -164,17 +168,84 @@ def test_build_dir_tools_keep_the_host_rust_off_path() -> None:
     assert text.index("Assert-BuildDirTool $tool") < text.index("'uv' $SyncArgs"), "check before anything builds"
 
 
-def test_build_dir_tools_read_no_host_uv_or_cargo_config() -> None:
-    """uv's user and system uv.toml and a cargo config above the checkout all outlive a job."""
+def _build_dir_block() -> str:
+    """The script's build-directory setup, from its section header to the closing brace."""
     text = SCRIPT.read_text(encoding="utf-8")
     branch = text.index("if ($BuildDirTools) {\n    Write-Section")
-    block = text[branch : text.index("\n}\n", branch)]
+    return text[branch : text.index("\n}\n", branch)]
+
+
+def test_build_dir_tools_read_no_host_uv_or_cargo_config() -> None:
+    """uv's user and system uv.toml, and cargo and uv files above the checkout, all outlive a job."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    block = _build_dir_block()
     assert "$env:APPDATA = Join-Path $hostDirs 'appdata'" in block
     assert "$env:USERPROFILE = Join-Path $hostDirs 'home'" in block
-    assert "Remove-Item Env:\\XDG_CONFIG_HOME" in block
+    assert "$env:TEMP = Join-Path $ToolsDir 'tmp'" in block
     assert block.index("dropped from PATH") < block.index("$env:USERPROFILE = "), "filter the real profile first"
-    assert "$env:UV_NO_SYSTEM_CONFIG = '1'" in block
     for name in ("UV_NO_CONFIG", "UV_CONFIG_FILE"):
         assert f"$env:{name} = " not in text, f"{name} would drop the project's [tool.uv] settings"
-    assert "foreach ($name in @('config.toml', 'config'))" in block
-    assert block.index("$env:UV_NO_SYSTEM_CONFIG") < text.index("Write-Section 'uv'") - branch
+    assert "UV_NO_SYSTEM_CONFIG" not in text, "the pinned uv ignores it; the script fails on the file instead"
+    assert "$env:SystemDrive\\ProgramData\\uv\\uv.toml" in block
+    assert "foreach ($name in @('.cargo\\config.toml', '.cargo\\config', 'pyproject.toml'))" in block
+
+
+def test_build_dir_tools_load_powershell_modules_from_the_system_only() -> None:
+    """The account's own module folder comes first by default, so this precedes the first module cmdlet."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert text.index('$env:PSModulePath = "$PSHOME\\Modules"') < text.index("$RepoRoot = Split-Path")
+
+
+def test_build_dir_tools_clear_the_variables_that_steer_the_tools() -> None:
+    """RUSTC_WRAPPER and the like go; what the job's YAML sets stays, and nothing else does."""
+    block = _build_dir_block()
+    match = re.search(r"\$steering = '([^']+)'", block)
+    assert match is not None
+    steering = re.compile(match.group(1), re.IGNORECASE)
+    for name in (
+        "RUSTC_WRAPPER",
+        "RUSTC_WORKSPACE_WRAPPER",
+        "CARGO_BUILD_RUSTC_WRAPPER",
+        "RUSTUP_DIST_SERVER",
+        "RUSTUP_TOOLCHAIN",
+        "UV_INDEX",
+        "UV_INDEX_URL",
+        "UV_CONFIG_FILE",
+        "UV_PYTHON_INSTALL_MIRROR",
+        "GIT_CONFIG_GLOBAL",
+        "SSL_CERT_FILE",
+        "XDG_CONFIG_HOME",
+        "PYTHONPATH",
+        "PYTEST_ADDOPTS",
+    ):
+        assert steering.match(name), f"{name} reaches the tools"
+    for name in ("Path", "SystemRoot", "SystemDrive", "TEMP", "CI_PROJECT_DIR", "PSModulePath"):
+        assert not steering.match(name), f"{name} must survive"
+
+    kept_list = re.search(r"\$keptVariables = @\(([^)]*)\)", block)
+    assert kept_list is not None
+    kept = set(re.findall(r"'([^']+)'", kept_list.group(1)))
+    root = yaml.load((ROOT / ".gitlab-ci.yml").read_text(encoding="utf-8"), Loader=_CiLoader)
+    set_by_yaml = {name for name in {**root["variables"], **_windows_job()["variables"]} if steering.match(name)}
+    assert kept == set_by_yaml
+
+
+def test_job_starts_powershell_by_its_own_path() -> None:
+    """A bare `powershell` is looked up on PATH, which starts with a directory a job can write to."""
+    command = _windows_job()["script"][0]
+    assert command.startswith('& "$PSHOME\\powershell.exe" ')
+    assert "-File scripts/run-windows-tests.ps1" in command
+
+
+def test_downloads_are_pinned_and_checked() -> None:
+    """The uv checksum belongs to the Makefile's UV_VERSION, so a bump of one alone fails here."""
+    pin = re.search(r"^UV_VERSION\s*:=\s*(\S+)", MAKEFILE.read_text(encoding="utf-8"), re.MULTILINE)
+    assert pin is not None
+    assert _script_string("UvPinnedVersion") == pin.group(1)
+    for name in ("UvSha256", "RustupInitSha256"):
+        assert re.fullmatch(r"[0-9a-f]{64}", _script_string(name))
+    text = SCRIPT.read_text(encoding="utf-8")
+    downloads = re.findall(r"^\s*Save-Download .*$", text, re.MULTILINE)
+    assert [line.split()[-1] for line in downloads] == ["$UvSha256", "$RustupInitSha256"]
+    assert "Join-Path ([System.Environment]::SystemDirectory) 'curl.exe'" in text
+    assert "Invoke-Native 'curl.exe'" not in text

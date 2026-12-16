@@ -459,20 +459,25 @@ Makefile's.
 merge request code and protected-ref and tag jobs on it, so a merge
 request could leave something behind for a later protected run. The job
 sets `XQUAD_WINDOWS_BUILD_DIR_TOOLS=1`, which makes the script fetch uv,
-rustup and the toolchain into the build directory on every run, keep
-`CARGO_HOME` and `RUSTUP_HOME` there, drop the runner account's profile
-from `PATH`, read no user- or system-level uv config, and fail if a tool
-resolves anywhere else or a cargo config sits above the checkout; run by
-hand without it, the script uses the host's rustup. The cache holds no
-rustup proxies, and protected refs and tags push it without restoring
-it: with no cache server the runner keeps the archives as plain files on
-`hopper`, which merge request code can overwrite whatever key its YAML
-names, and `target/` holds build-script executables. What a protected
-run still takes from the host -- the system tools, and files the runner
-account can write outside the build directory that a tool finds on its
-own -- only a runner that keeps merge request jobs off that account
-removes; `test:windows`' comment in `.gitlab/ci/test.yml` and QUI-2713
-carry the detail.
+rustup and the toolchain into the build directory on every run, the first
+two against pinned checksums, keep `CARGO_HOME`, `RUSTUP_HOME` and `TEMP`
+there, drop the runner account's profile from `PATH`, clear the
+environment variables that steer those tools, read no user-level uv
+config, and fail if a tool resolves anywhere else, if uv has a system
+config, or if a cargo config or a `pyproject.toml` sits above the
+checkout; run by hand without it, the script uses the host's rustup. A
+`UV_VERSION` bump in the Makefile needs the new checksum in
+`scripts/run-windows-tests.ps1`. The cache holds no rustup proxies, and
+protected refs and tags push it without restoring it: with no cache
+server the runner keeps the archives as plain files on `hopper`, which
+merge request code can overwrite whatever key its YAML names, and
+`target/` holds build-script executables. Those runs therefore build
+cold, and merge requests queue behind them for `hopper`. What a protected
+run still takes from the host -- the system tools, the runner's own `PATH`
+directory, and files the runner account can write outside the build
+directory that a tool finds on its own -- only a runner that keeps merge
+request jobs off that account removes; `test:windows`' comment in
+`.gitlab/ci/test.yml` and QUI-2713 carry the detail.
 
 **CI signals.** Two reds are expected, and each means a step of the release protocol is outstanding rather than that something is broken. Do not "fix" either by anything but the step it names:
 

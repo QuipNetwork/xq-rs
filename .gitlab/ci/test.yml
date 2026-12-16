@@ -426,18 +426,21 @@ test:substrate:
 #   * XQUAD_WINDOWS_BUILD_DIR_TOOLS=1 makes the script run only tools it
 #     fetches into the build directory: the pinned uv, rustup-init, and
 #     the toolchain, with CARGO_HOME (the root one) and RUSTUP_HOME both
-#     inside the checkout. It ignores a uv or rustup the host carries,
-#     drops every PATH entry under the runner account's profile (where a
-#     job could plant a cargo.exe), and fails unless uv, rustup, cargo
-#     and rustc resolve inside the checkout. It also points APPDATA,
-#     USERPROFILE and HOME at empty directories and sets
-#     UV_NO_SYSTEM_CONFIG, so uv reads no user- or system-level uv.toml
-#     and cargo's git no .gitconfig (the project's pyproject.toml still
-#     applies), and fails if a `.cargo\config.toml` sits in a parent of
-#     the checkout, where cargo would read it. The runner's `git clean`
-#     empties all of it, so every run downloads the toolchain again
-#     (a minute or two) instead of trusting one a previous job left.
-#     A contributor running the script by hand keeps their host rustup.
+#     inside the checkout. It ignores a uv or rustup the host or the cache
+#     carries, checks each download against a pinned SHA-256, drops every
+#     PATH entry under the runner account's profile (where a job could
+#     plant a cargo.exe), and fails unless uv, rustup, cargo and rustc
+#     resolve inside the checkout. It clears the variables that steer
+#     those tools (RUSTC_WRAPPER, UV_INDEX and the like) unless this YAML
+#     sets them, loads PowerShell modules from the system directory only,
+#     and points APPDATA, USERPROFILE, HOME and TEMP at empty directories,
+#     so uv reads no user-level uv.toml and cargo's git no .gitconfig (the
+#     project's pyproject.toml still applies). It fails if uv's system
+#     config exists, or if a parent of the checkout holds a cargo config
+#     or a pyproject.toml, which cargo or uv would read. Every run
+#     downloads the toolchain again (a minute or two) instead of trusting
+#     one a previous job left. A contributor running the script by hand
+#     keeps their host rustup.
 #   * UV_PYTHON_PREFERENCE=only-managed keeps uv off any Python the host
 #     carries (the runner puts a venv of its own on PATH), and
 #     UV_PYTHON_INSTALL_DIR and UV_CACHE_DIR keep what uv writes inside
@@ -447,12 +450,15 @@ test:substrate:
 #     comment below.
 #
 # What the YAML cannot close, and the runner change that would, is in
-# QUI-2713 and the merge request that resolved it: the host itself
-# (Windows, PowerShell, curl.exe, git, the MSVC build tools), the runner
-# account's own state (its .gitconfig, which the runner's fetch reads,
-# scheduled tasks, its registry), and the build directory's `.git`,
-# which the runner reuses between jobs. Only a runner that keeps merge
-# request jobs off this account closes those.
+# QUI-2713 and the merge request for it: the host itself (Windows,
+# PowerShell, curl.exe, git, the MSVC build tools), the directory the
+# runner puts first on PATH (`D:\GitLab-Runner\venv\Scripts`, which a job
+# can write to and where git is looked up first), the runner account's own
+# state (its .gitconfig, which the runner's fetch reads, its PowerShell
+# modules, which the runner's own shell loads, scheduled tasks, its
+# registry), and the build directory's `.git`, which the runner reuses
+# between jobs. Only a runner that keeps merge request jobs off this
+# account closes those.
 #
 # The cache is this job's own, under a `windows` prefix: a Windows
 # `target/` must never reach a Linux job, nor the reverse. The runners
@@ -485,8 +491,10 @@ test:substrate:
 #     executables: build scripts and proc-macro DLLs that cargo runs
 #     when their fingerprints match. A protected run therefore builds
 #     cold, from sources Cargo.lock pins by checksum, and only hands its
-#     result to merge requests. The cost is a cold build on every
-#     protected-ref and tag run, which nothing waits on.
+#     result to merge requests. The cost is a cold build and a save on
+#     every protected-ref and tag run. No job `needs:` this one, but the
+#     resource group below runs one at a time, so a merge request's
+#     Windows job queues behind them.
 #   * The key carries no protection marker of its own. GitLab already
 #     suffixes it `-protected` or `-non_protected`, and gives
 #     `-protected` to any pipeline a Maintainer starts, merge requests
@@ -495,7 +503,7 @@ test:substrate:
 #     out, and with the protected side never restoring there is no read
 #     left to separate.
 #   * The rustup proxies (`.cargo/bin/`) are not cached: they are
-#     executables, and the script fetches them each run instead.
+#     executables, and the script deletes and fetches them each run.
 test:windows:
     stage: test
     tags: [windows, x86_64]
@@ -549,7 +557,9 @@ test:windows:
               - .cargo/git/
               - target/
     script:
-        - powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/run-windows-tests.ps1 -JUnitDir junit-windows
+        # $PSHOME, the running shell's own directory: a bare `powershell` is
+        # looked up on PATH, which starts with a directory a job can write to.
+        - '& "$PSHOME\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/run-windows-tests.ps1 -JUnitDir junit-windows'
         - if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     # `when: always` because the failed run is the one whose report is
     # wanted: GitLab lists the failing tests on the pipeline's Tests tab.

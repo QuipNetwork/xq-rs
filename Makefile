@@ -520,6 +520,9 @@ VALE_VERSION := 3.15.1
 # revision that CI's uv then reads as current. check-uv-lock reads the
 # lock with the PATH uv and warns when that differs from this value --
 # see its comment for why a warning rather than a gate.
+#
+# scripts/run-windows-tests.ps1 pins the checksum of this version's Windows
+# archive, so a bump here changes $UvPinnedVersion and $UvSha256 there.
 UV_VERSION := 0.11.7
 
 # Pinned maturin version for the release wheels. Every platform builds with
