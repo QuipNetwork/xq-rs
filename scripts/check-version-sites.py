@@ -143,19 +143,33 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 # environments and dependency caches carry vendored manifests by the
 # thousand, and none of them is a version site of ours.
 #
-# The four dot-directories are not incidental. CI points CARGO_HOME at
+# The dot-directories are not incidental. CI points CARGO_HOME at
 # ${CI_PROJECT_DIR}/.cargo and UV_CACHE_DIR at ${CI_PROJECT_DIR}/.uv-cache
 # (.gitlab-ci.yml, .gitlab/ci/setup.yml) so both caches survive as job
 # artefacts -- which puts the whole crates.io registry and every uv sdist
-# build inside the tree this sweep walks. Locally, per-ticket worktrees
-# live under .orca/worktrees/ and .claude/worktrees/ -- two tools, two
-# roots, and either one a full checkout of this repo and so a second copy
-# of every declared site. All four are absent from a clean clone and
-# present in exactly the environments that run this guard: RELEASING.md
+# build inside the tree this sweep walks. scripts/run-windows-tests.ps1
+# puts its tools and, in CI, pytest's temporary trees in .windows-tools/.
+# Locally, per-ticket worktrees live under .orca/worktrees/ and
+# .claude/worktrees/ -- two tools, two roots, and either one a full
+# checkout of this repo and so a second copy of every declared site. All
+# of them are absent from a clean clone and present in exactly the
+# environments that run this guard: RELEASING.md
 # and the release MR template both send the releaser here by hand, so a
 # worktree open on unrelated work must not be able to fail the check.
 PRUNE_DIRS = frozenset(
-    {".git", ".venv", ".cargo", ".uv-cache", ".orca", ".claude", "target", "dist", "node_modules", "graphify-out"}
+    {
+        ".git",
+        ".venv",
+        ".cargo",
+        ".uv-cache",
+        ".windows-tools",
+        ".orca",
+        ".claude",
+        "target",
+        "dist",
+        "node_modules",
+        "graphify-out",
+    }
 )
 
 
