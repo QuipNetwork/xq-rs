@@ -416,6 +416,16 @@ def _cached_account_id(path: Path) -> tuple[bytes | None, str | None]:
     return account_id, None
 
 
+def _fold_user(name: str) -> str:
+    """Return ``name`` in the form two spellings of one Windows user name share.
+
+    ``casefold`` would take ``ss`` for a sharp s, which is another name.
+    ``lower`` picks between the two small sigmas by the letters around a
+    capital one, so they are made one here.
+    """
+    return name.lower().replace("\u03c2", "\u03c3")
+
+
 def expand_user(path: str | Path) -> Path:
     """Return ``path`` with a leading ``~`` or ``~user`` replaced by that user's home directory.
 
@@ -435,7 +445,7 @@ def expand_user(path: str | Path) -> Path:
     path = Path(path)
     first = path.parts[0] if path.parts and not path.anchor else ""
     if _GUESSES_USER_HOMES and first.startswith("~"):
-        if first.lower() not in ("~", "~" + os.environ.get("USERNAME", "").lower()):
+        if _fold_user(first) not in ("~", "~" + _fold_user(os.environ.get("USERNAME", ""))):
             raise RuntimeError(
                 f"Could not determine home directory of user {first[1:]!r}: "
                 f"Windows cannot look up another user's home directory, so write the path in full."
