@@ -55,13 +55,17 @@ verify:rust:
     script:
         - make -k lint-rust
 
-# Policy checks -- advisory + license scanning (cargo-deny), the
-# cliff.toml smoke render (git-cliff, catches broken templates or
-# parser regexes before a tagged release tries and fails to generate
-# release notes), the atomic spec-MR guard, and the commit-message
-# guard -- merged into one job running `make -k lint-policy`
-# (fmt-check-toml lint-deny-rs render-changelog check-atomic-spec
-# check-commit-messages). All five ask "does the repo still agree with
+# Policy checks -- TOML formatting, advisory + license scanning
+# (cargo-deny), the cliff.toml smoke render (git-cliff, catches broken
+# templates or parser regexes before a tagged release tries and fails
+# to generate release notes), the atomic spec-MR guard, the
+# commit-message guard, the release-notes range guard, the
+# release-notes filter check, the branch containment guard and the
+# main direct-push guard -- merged into one job running `make -k
+# lint-policy` (fmt-check-toml lint-deny-rs render-changelog
+# check-atomic-spec check-commit-messages check-release-notes
+# check-changelog-filters check-branch-containment
+# check-main-direct-push). All nine ask "does the repo still agree with
 # its own policy", not "does the workspace compile / behave" -- see
 # setup.yml's verify-vs-test header.
 #
@@ -113,17 +117,20 @@ verify:rust:
 # the script prints a skip line and exits 0. Same degrade-quietly
 # shape as the two range guards on an empty commit range.
 #
-# `GIT_DEPTH: 0` is required by three of the five checks: git-cliff walks
-# full history to render changelog sections (this mirrors
-# `release:notes`'s override), and the two range-based guards
-# (atomic-spec-mr, commit-messages) need the merge-base between this
-# ref and main to exist as a real commit in the fetched history -- a
-# shallow clone can silently truncate that walk.
+# `GIT_DEPTH: 0` is required by the checks that walk history: git-cliff
+# walks full history to render changelog sections (render-changelog and
+# check-release-notes; this mirrors `release:notes`'s override), and the
+# range-based guards (atomic-spec-mr, commit-messages, branch
+# containment, main direct-push) need the merge-base with main, or the
+# start of the pushed range, to exist as a real commit in the fetched
+# history -- a shallow clone can silently truncate that walk.
+# check-changelog-filters builds its own throwaway repository and reads
+# none of this one's history.
 #
 # Runs on `.rust-tools` with CARGO_TOOLS: taplo,cargo-deny,git-cliff
 # rather than `.rust` or `.alpine`: all three are cargo-installed tools
 # (scripts/cargo-tools.lock), so the job needs cargo on PATH, but none
-# of the five checks compile the workspace -- `cargo deny check` works
+# of the nine checks compile the workspace -- `cargo deny check` works
 # from Cargo.lock plus its own bundled advisory DB, so losing the
 # registry/target cache in exchange for the `.cargo/bin/`-only cache
 # should be fine. `.rust-tools` installs just the named tools, so this
@@ -147,7 +154,7 @@ verify:rust:
 # 5.2 and git 2.47 at /usr/bin via its buildpack-deps base, so no `apk
 # add` equivalent is needed.
 #
-# One rule set for all five checks: lint:atomic-spec-mr used to be
+# One rule set for all of its checks: lint:atomic-spec-mr used to be
 # gated to `$CI_PIPELINE_SOURCE == "merge_request_event"` only, on the
 # grounds that "the guard is about MR shape, not about branch-level
 # pushes" -- cargo-deny and the changelog render, by contrast, always

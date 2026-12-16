@@ -14,11 +14,12 @@ Triggered by `.gitlab/ci/release.yml`; see that file for the exact
 ordering and rules. `xquad` is the only PyPI distribution: maturin
 builds it from the root `pyproject.toml`, compiling the `xqffi` crate
 into the wheel. `xqffi` the Rust *crate* stays `publish = false`
-(cdylib-only, shipped inside the `xquad` wheel). The release-notes step generates
-notes from conventional-commit history via [git-cliff] (config in
-[`cliff.toml`](cliff.toml)) and creates the GitLab Release page; no
-in-tree `CHANGELOG.md` exists -- the release page is the canonical
-view.
+(cdylib-only, shipped inside the `xquad` wheel). The release-notes step builds
+the GitLab Release page from the release merge request's summary and the
+notes [git-cliff] generates from conventional-commit history (config in
+[`cliff.toml`](cliff.toml)); no in-tree `CHANGELOG.md` exists -- the
+release page is the canonical view. "Release page" under "Post-flight"
+covers the page, its copy on GitHub, and fixing one.
 
 [git-cliff]: https://git-cliff.org/
 
@@ -90,7 +91,11 @@ Before cutting a tag:
    in. `make check-release-notes` is the automated version of this same
    check, run against every past release in `verify:policy`. If a
    conventional-commit subject was poorly worded, fix it on the
-   relevant feature branch and re-merge before cutting the tag.
+   relevant feature branch and re-merge before cutting the tag. The
+   page adds the release summary and the package sections around this
+   render; `make release-page VERSION=vX.Y.Z SUMMARY=<file>` prints it
+   whole, with the summary read from that file the way the tag will
+   take it.
 5. **Run the release checks locally** before pushing with
    `make check-release` (or `make preflight-release`, the same thing
    under a preflight-shaped name; it is deliberately kept out of plain
@@ -292,8 +297,11 @@ no counterpart on the tag: `test:windows` is green. The tag pipeline's
 publish chain does not wait on that job, because it runs on a single
 Windows machine and a release uploads nothing built for Windows, so
 this merge request's pipeline is where a release is checked on Windows.
-The "Release notes preview" slot
-takes the output of `make changelog-release VERSION=vX.Y.Z`.
+The "Release summary" section is the top of the public release page:
+write it between its two marker comments, and see "Release page" under
+"Post-flight" for what it becomes. The "Release notes preview" slot
+takes the output of `make release-page VERSION=vX.Y.Z SUMMARY=<file>`,
+with the summary saved to that file.
 
 **Merge it without squashing.** A squashed release loses every commit
 behind it -- a minor loses everything from `dev`, a patch the fixes
@@ -342,7 +350,11 @@ recovery when auto-tagging failed:
 # catch an unbumped tree before the tag exists.
 make check-version-sites TAG=vX.Y.Z
 
-git tag -s vX.Y.Z -m "xquad vX.Y.Z"
+# The tag message is the top of the release page, as release:auto-tag
+# writes it from the release MR (see "Release page" under "Post-flight").
+# --cleanup=verbatim keeps its `###` headings: git's default cleanup
+# strips any line starting with `#` as a comment.
+git tag -s --cleanup=verbatim -F summary.md vX.Y.Z
 git push origin vX.Y.Z
 ```
 
@@ -397,11 +409,14 @@ The tag push triggers a fully-automatic pipeline in stage `release`:
 3. **`release:pypi`** -- `maturin build` + `twine upload` (OIDC) for
    `xquad`. Fires automatically once `release:crates` passes
    (`needs:` enforces ordering so PyPI cannot run before crates.io).
-4. **`release:notes`** -- git-cliff renders the GitLab Release page
+4. **`release:notes`** -- publishes the GitLab Release page, titled
+   `vX.Y.Z` (`make release-page`): the summary from the tag message,
+   the packages and install line, and the changelog git-cliff renders
    from the conventional-commit history, scoped to the range between
    this tag and its nearest release predecessor, so the page carries
    exactly this release's own section rather than every release
-   reachable from history. Skipped entirely on a prerelease tag (see
+   reachable from history. Fails, publishing nothing, if a ticket id
+   reaches the page. Skipped entirely on a prerelease tag (see
    "Release candidates" above). Runs after `release:pypi` so the announcement
    page goes live only once all artefacts are on the registries. It
    fetches `release-cli` from the same `RELEASE_CLI_URL` that
@@ -455,6 +470,53 @@ and rerun the pipeline.
    what moves those forward.
 4. **Notify the pallet team** if this was a major bump they're
    blocked on.
+
+### Release page
+
+`release:notes` publishes the GitLab Release `vX.Y.Z`. Its top is the
+release summary: the text between the `release-notes:start` and
+`release-notes:end` markers of the release merge request, which
+`release:auto-tag` copied into the annotated tag at merge, so editing
+the merge request afterwards changes nothing. Below it come the
+packages, the install line, the documentation link, the changelog
+folded into `<details>`, and the diff link to the previous release.
+A merge request merged without a summary still tags and publishes, with
+this in the summary's place; so does one whose summary names a ticket
+id, because the tag is public and the packages publish before the page
+is checked:
+
+> **Release summary missing.** This page was published without its
+> summary. Maintainers: add it by hand (RELEASING.md, "Release page").
+
+CI publishes to GitLab only. The GitHub mirror carries the tag to
+`QuipNetwork/xquad` and creates the GitHub release from the GitLab page,
+title and body, with nothing to run; it has taken 40 to 50 minutes
+after the tag. Check it with `gh release view vX.Y.Z -R QuipNetwork/xquad`.
+
+To fix a page -- the placeholder, an entry that should not be listed,
+or a `release:notes` that failed on a ticket id or on a lightweight
+tag, which carries no summary -- build it again with the
+summary in a file, edit what remains, and replace the GitLab release
+with a token that can edit releases:
+
+```sh
+make release-page VERSION=vX.Y.Z SUMMARY=summary.md > page.md
+# edit page.md; if an entry is dropped, lower the count in <summary>
+jq -n --rawfile d page.md '{name: "vX.Y.Z", description: $d}' \
+  | glab api -X PUT "projects/quip.network%2Fxquad/releases/vX.Y.Z" \
+      -H "Content-Type: application/json" --input -
+```
+
+When `release:notes` failed, there is no release to replace yet: create
+it with `glab release create vX.Y.Z --name vX.Y.Z --notes-file page.md`.
+Fix GitLab before the mirror runs and GitHub picks up the fixed page.
+After that, compare the two, and if GitHub still shows the old page,
+update it with
+`gh release edit vX.Y.Z -R QuipNetwork/xquad --notes-file page.md`.
+
+An entry that should never be listed is better kept off at the source:
+a `Changelog: skip` trailer on its commit (CONTRIBUTING.md, "Release
+notes").
 
 ## Trouble-shooting
 

@@ -140,7 +140,7 @@ make preflight          # everything below, in one shot
 make preflight-rs       # fmt, clippy, rustdoc, deny (root + pallet fixture), unit/integration/doc tests + vectors, coverage report, wasm, pallet fixture
 make preflight-py       # taplo, ruff format + lint, pytest, example smoke, uv.lock freshness, xqffi stubs
 make preflight-docs     # generated-doc freshness, docs drift, README length, prose (fetches the pinned vale)
-make preflight-policy   # changelog render, release-notes scoping, atomic spec-MR and commit-message guards
+make preflight-policy   # changelog render, release-notes scoping and filters, atomic spec-MR and commit-message guards
 ```
 
 `make preflight-release` (crate packaging dry-run plus the `xquad` Python
@@ -209,6 +209,26 @@ a forward reference crossed a loop boundary.
 
 Fixes #456
 ```
+
+### Release notes
+
+Each release's GitLab Release page lists its commits, rendered by git-cliff from `cliff.toml`. That page is public, so what a commit says in its subject is what a user reads. The changelog leaves out:
+
+- the types `chore`, `style`, `test`, `ci`, `build` and `release`;
+- the scopes `ci`, `scripts`, `plan`, `agents` and `conformance`, whatever the type;
+- ticket ids, in any case: a bracketed group holding one, such as `(QUI-NNN)` or `[QUI-NNN and QUI-MMM]`, and any other `QUI-NNN` in a subject are removed;
+- any commit with a `Changelog: skip` trailer (any case).
+
+Use the trailer for a commit the types and scopes do not catch but no user should read about: a fixup of a change made earlier in the same release, or an internal change under a public scope. It goes in the message's last paragraph, beside the sign-off:
+
+```
+fix(xqsa): restore the default seed dropped two commits ago
+
+Changelog: skip
+Signed-off-by: Jane Doe <jane@example.com>
+```
+
+A breaking change is always listed, with or without the trailer.
 
 ## Semver Compliance
 

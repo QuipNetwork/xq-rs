@@ -2,7 +2,7 @@
         preflight preflight-rs preflight-py preflight-docs \
         preflight-policy preflight-release \
         lint-rust lint-python lint-policy check-atomic-spec check-commit-messages \
-        check-release-notes \
+        check-release-notes check-changelog-filters \
         test-rust test-python check-docs-handwritten \
         check-crate-publish check-python-dists check-macos-wheels check-release \
         check-version-sites list-version-sites set-version \
@@ -20,7 +20,7 @@
         check-docs-generated check-docs-opcodes check-docs-examples \
         check-docs-drift check-docs-mermaid check-docs-readme check-docs-prose \
         serve-docs \
-        changelog render-changelog changelog-release
+        changelog render-changelog changelog-release release-page
 
 all: fmt lint test
 
@@ -77,6 +77,11 @@ lint-python: fmt-check-py lint-py
 # GIT_DEPTH: 0 (see verify.yml), so this line is the only CI-side change
 # it needs.
 #
+# check-changelog-filters joins beside it for the other half: it renders
+# a throwaway history through cliff.toml and checks which entries reach
+# the page and under which group, which a section count cannot see. It
+# needs only git and git-cliff, both already in verify:policy.
+#
 # check-branch-containment joins for the reason verify:policy has no
 # `rules:`: it scopes itself on the ref it is handed and exits
 # 0 on every ref it does not judge, so it needs no job of its own and
@@ -96,7 +101,8 @@ lint-python: fmt-check-py lint-py
 # contributor gets the TOML check without running the rest of the
 # policy phase.
 lint-policy: fmt-check-toml lint-deny-rs render-changelog check-atomic-spec check-commit-messages \
-             check-release-notes check-branch-containment check-main-direct-push
+             check-release-notes check-changelog-filters check-branch-containment \
+             check-main-direct-push
 
 # Wraps scripts/check-atomic-spec-mr.sh, forwarding the optional positional
 # BASE/HEAD refs the way the script expects. Both are quoted so that
@@ -1046,6 +1052,15 @@ render-changelog:
 check-release-notes:
 	bash scripts/check-release-notes.sh
 
+# Wraps scripts/check-changelog-filters.sh, which renders a throwaway
+# repository's history through cliff.toml and asserts the entries the
+# release page lists: ticket ids stripped, internal scopes and
+# `Changelog: skip` commits left out, and every breaking change listed
+# in its group. check-release-notes counts sections, so a parser change
+# that drops or regroups an entry passes it; this catches that.
+check-changelog-filters:
+	bash scripts/check-changelog-filters.sh
+
 # Wraps scripts/check-branch-containment.sh, which asserts the two-branch
 # protocol's one invariant: dev contains the highest release tag on
 # origin/main, and every release branch contains origin/main itself
@@ -1067,10 +1082,10 @@ check-main-direct-push:
 	bash scripts/check-main-direct-push.sh
 
 # Generate the changelog / release notes for a tagged release.
-# Invoked from `release:notes` in .gitlab/ci/release.yml with
-# VERSION set to the pushed tag, STRIP=all (the GitLab Release page
-# supplies its own framing so the cliff.toml header/footer would
-# duplicate it), and OUTPUT=release-notes.md. Locally, the same target
+# Invoked through `release-page` below, which `release:notes` in
+# .gitlab/ci/release.yml runs with VERSION set to the pushed tag, with
+# STRIP=all (the GitLab Release page supplies its own framing so the
+# cliff.toml header/footer would duplicate it). Locally, the same target
 # previews a release's CHANGELOG.md before tagging:
 #   make changelog-release VERSION=v0.2.0
 # Optional flags:
@@ -1194,3 +1209,42 @@ changelog-release:
 		--output "$${OUTPUT:-CHANGELOG.md}"; \
 	if [ -n "$${STRIP}" ]; then set -- "$$@" --strip "$${STRIP}"; fi; \
 	git-cliff "$$@"
+
+# Build a release's GitLab Release page and print it to stdout: the
+# summary, the packages and install line, the documentation link, the
+# changelog-release render folded into <details>, and the diff link
+# (scripts/release-page.py). `release:notes` publishes its output on a
+# release tag, where the summary is the tag's message. Before the tag
+# exists, preview the page from the release MR's summary saved to a file:
+#   make release-page VERSION=vX.Y.Z SUMMARY=summary.md
+# The file goes through scripts/release-summary.sh first, between the two
+# markers, so the preview shows what release:auto-tag would freeze into
+# the tag: comments dropped, and the placeholder for an empty summary or
+# one that names a ticket id. Without SUMMARY on an untagged VERSION it
+# fails, rather than guess.
+#
+# VERSION and SUMMARY reach the shell through the environment, for the
+# reason changelog-release's comment gives. The changelog is rendered to
+# target/release-notes.md and the summary to target/release-summary.md,
+# both gitignored and overwritten on every run.
+release-page: export VERSION := $(VERSION)
+release-page: export SUMMARY := $(SUMMARY)
+release-page:
+	@set -eu; \
+	if [ -z "$${VERSION}" ]; then \
+		echo "error: VERSION is required (e.g. make release-page VERSION=v0.7.0)" >&2; \
+		exit 2; \
+	fi; \
+	mkdir -p target; \
+	$(MAKE) -s --no-print-directory changelog-release STRIP=all OUTPUT=target/release-notes.md; \
+	set -- "$${VERSION}" target/release-notes.md; \
+	if [ -n "$${SUMMARY}" ]; then \
+		if [ ! -f "$${SUMMARY}" ]; then \
+			echo "error: SUMMARY=$${SUMMARY} is not a file" >&2; \
+			exit 2; \
+		fi; \
+		{ echo '<!-- release-notes:start -->'; cat "$${SUMMARY}"; echo; echo '<!-- release-notes:end -->'; } \
+			| bash scripts/release-summary.sh > target/release-summary.md; \
+		set -- "$$@" --summary target/release-summary.md; \
+	fi; \
+	$(VERPY) scripts/release-page.py "$$@"

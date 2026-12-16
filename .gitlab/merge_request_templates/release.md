@@ -64,9 +64,11 @@ merge time.
       <!-- Evidence: the title as shown, against the time of the latest
            pipeline. Remove the `Draft:` prefix before merging. Never
            ticked by an agent. -->
-- [ ] The release notes preview below reads as this release
-      <!-- Evidence: a maintainer read the preview. Never ticked by an
-           agent. -->
+- [ ] The release summary and the release notes preview below read as
+      this release
+      <!-- Evidence: a maintainer read both. The summary is published
+           as written, so it is reviewed here or not at all. Never ticked
+           by an agent. -->
 - [ ] Substrate pallet team notified (if this is a breaking bump)
       <!-- Evidence: the notification was sent, or the release breaks
            nothing the pallet uses. Never ticked by an agent. -->
@@ -76,9 +78,39 @@ merge time.
            convention (RELEASING.md). Approvals reset on push, so they
            are given after the last push. Never ticked by an agent. -->
 
+## Release summary
+
+<!-- The top of this release's public page: the GitLab Release, which the
+     GitHub mirror copies. Write it between the two markers below. At
+     merge, release:auto-tag copies the text between them into the tag,
+     so an edit after the merge changes nothing; release:notes adds the
+     packages, install line, documentation link, changelog and diff link
+     under it.
+
+     In order, each part only when it applies: two to four sentences on
+     what the release does for a user (never "a patch release": the
+     version says that); then `### Breaking changes`, each with its
+     migration (old -> new); `### Highlights`, three to five bullets;
+     `### Behaviour changes`, changes a caller notices without a
+     signature change; `### Deprecations`, each with its replacement and
+     removal version; `### Known issues`.
+
+     The page is public: no ticket ids and no merge request links.
+     A summary that names a ticket id is replaced by the placeholder
+     below when the tag is made, since the tag is public too.
+     Left empty, the page goes out with a "Release summary missing"
+     notice in this place. Anyone may fill this slot, an agent included;
+     judging it is the box above. -->
+
+<!-- release-notes:start -->
+
+<!-- release-notes:end -->
+
 ## Release notes preview
 
-<!-- Paste the output of `make changelog-release VERSION=vX.Y.Z` here.
+<!-- Paste the page as release:notes will publish it: save the summary
+     above to a file and run
+     `make release-page VERSION=vX.Y.Z SUMMARY=<file>`.
      Anyone may fill this slot, an agent included; judging it is the box
      above. -->
 
