@@ -33,13 +33,13 @@ make install-hooks    # point git at .githooks/ pre-commit hook
 # Preflight (run locally exactly what CI enforces; N/A a language you didn't touch)
 make preflight         # preflight-rs + preflight-py + preflight-docs + preflight-policy
 make preflight-rs      # fmt, clippy, rustdoc, deny (root + pallet fixture), unit/integration/doc tests + vectors, coverage report, wasm, pallet fixture
-make preflight-py      # taplo, ruff format + lint, pytest, example smoke, uv.lock freshness, xqffi stubs
+make preflight-py      # taplo, uv.lock freshness, pip-audit + licenses, ruff format + lint, pytest, example smoke, xqffi stubs, cache-keys
 make preflight-docs    # generated-doc freshness + docs drift + README length + prose (fetches the pinned vale)
 make preflight-release # crate packaging dry-run + the xquad Python dist (needs maturin/twine/uv/zig; not in `preflight`)
 
 # Rust
 make fmt              # cargo fmt + taplo fmt + ruff format
-make lint             # lint-clippy + lint-doc + lint-deny-rs + lint-py + fmt-check
+make lint             # lint-clippy + lint-doc + lint-deny-rs + lint-py + lint-deny-py + fmt-check
 make lint-clippy      # cargo clippy --workspace --all-targets --all-features -- -D warnings
 make lint-doc         # RUSTDOCFLAGS="-D warnings" cargo doc --workspace --all-features --no-deps
 make lint-deny-rs     # cargo deny check
@@ -64,10 +64,15 @@ make lint-py          # ruff check across all Python packages
 make test-py          # pytest xqcp/tests xqsa/tests xquad/tests scripts/tests
 make check-uv-lock     # uv lock --check -- fails if uv.lock is stale against pyproject.toml
 make regen-uv-lock     # uv lock with the pinned UV_VERSION; never a plain `uv lock`
+make lint-deny-py      # pip-audit + license check over every uv.lock package, against python-deny.toml
 make check-xqffi-fresh # uv sync --extra dwave + import xquad -- asserts the xqffi cdylib is
                        # fresh; mutates .venv/, re-run `make deps-py` afterwards
 make check-stubs      # mypy stubtest + fault docstrings -- the xqffi .pyi stubs match the built module
+make check-cache-keys # every workspace file the xqffi build reads matches a uv cache-keys entry
 make repl             # Python REPL with xqffi, xqcp, xqsa and xquad importable
+
+# Windows has no make: test-py and test-quip-sign in one PowerShell script (CI test:windows)
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\run-windows-tests.ps1
 
 # Conformance and examples
 make test-rust        # test-unit-rs + test-integ-rs + test-doc + conformance-coverage (CI test:rust)
@@ -93,6 +98,8 @@ make changelog                              # generate CHANGELOG.md (preview unr
 make changelog-release VERSION=v0.2.0       # preview a tag's release notes (renders exactly one section)
 make render-changelog                       # render-only validation (lint smoke)
 make check-release-notes                    # regression guard: every release renders exactly one section
+make check-changelog-filters                # what the release notes list: no ticket ids, internal entries or skipped commits
+make release-page VERSION=v0.7.0            # the whole release page release:notes publishes (SUMMARY=<file> before the tag)
 
 # Versions and branches (docs/guide/gitflow-protocol.md is normative)
 make list-version-sites                     # every place a release version is written
@@ -262,6 +269,7 @@ After modifying files, run `make fmt` to format everything, or the per-file equi
   - If not compatible, look for compatible alternatives in `crates.io`.
   - If there are no alternatives, write yourself a code that will fulfill the same needs.
   - Update `NOTICE` file accordingly as the library added to the project.
+  - Python dependencies follow the same rule through `make lint-deny-py` and `python-deny.toml`: a compatible license goes in its `allow` list, a package whose metadata states no SPDX license, or leaves out components its wheel bundles, gets a `clarify` entry, for the locked version, read from its LICENSE files.
 
 ### Staff-Level Responsibilities
 
@@ -301,7 +309,8 @@ Control flow, stack/register I/O, arithmetic (including `SQR`, `ABS`, `INC`, `DE
 ### Dependencies & Environment
 
 - **Dependencies:** manage via the repo-root `pyproject.toml`, the one Python project. It is the `xquad` distribution, built by maturin: `[project]` carries the dependencies and extras of all four packages, `[tool.maturin]` what goes into the wheel, and `[dependency-groups]` the dev-tool pins (maturin, pytest, pyyaml, ruff). There is no per-package `pyproject.toml`. Never modify the dev-dep pins without explicit user approval.
-- **Virtual environment:** always use the repo's `.venv/` managed by `uv sync`. Never install packages globally or create ad-hoc venvs. Invoke scripts and tests through the `make` targets or `uv run`, which picks up the packages without a manual activation step. The project installs editable, so a Python edit anywhere (including the `xqffi` shim and `.pyi` stubs in `xqffi/`) is live with no reinstall. The root `pyproject.toml` lists the cdylib's Rust inputs as uv `cache-keys`, so any `uv sync` or `uv run` rebuilds `xqffi` after a Rust edit in `xqffi`, `xqvm` or `xqasm`; uv compares modification times, so a copy that keeps an old mtime over new content is not seen. maturin writes the compiled extension to `xqffi/xqffi.*.so` in the tree (gitignored); if it is deleted while `.venv/` stays, `uv sync` sees nothing to do and `import xqffi` fails, so `scripts/ensure-xqffi.sh` reinstalls the project when the file is missing; `make deps-py` and every target that runs its own `uv sync` call it (`uv sync --reinstall-package xquad` by hand). It cannot be a non-editable install: with `xqffi/__init__.py` at the repo root, Python run from the root imports the source tree ahead of site-packages. The make targets pass `--no-sync` to skip a second resolve after their own sync. For an extra, `uv sync --extra <name>`, then `uv run ...`; `uv run` keeps an installed extra, but a plain `uv sync`, including the one in `make deps-py` and `make test-py`, removes it again.
+- **Dependency policy:** `make lint-deny-py` holds every package in `uv.lock` (all extras and groups) to `python-deny.toml`, the Python counterpart of `deny.toml`: it fails on any pip-audit advisory and on any license outside the allow list. Fix an advisory by bumping the package with `uvx uv@<UV_VERSION> lock --upgrade-package <name>`; add an `ignore` entry only when no fixed release resolves, with the reason. Entries that match nothing in the lock fail the check, so remove a waiver together with the package it waived.
+- **Virtual environment:** always use the repo's `.venv/` managed by `uv sync`. Never install packages globally or create ad-hoc venvs. Invoke scripts and tests through the `make` targets or `uv run`, which picks up the packages without a manual activation step. The project installs editable, so a Python edit anywhere (including the `xqffi` shim and `.pyi` stubs in `xqffi/`) is live with no reinstall. The root `pyproject.toml` lists the cdylib's Rust inputs as uv `cache-keys`, so any `uv sync` or `uv run` rebuilds `xqffi` after a Rust edit in `xqffi`, `xqvm` or `xqasm`; uv compares modification times, so a copy that keeps an old mtime over new content is not seen. `make check-cache-keys` fails when the build reads a workspace file that list does not match, so a new build script, path crate or `include_str!` target gets a key in the same change. maturin writes the compiled extension to `xqffi/xqffi.*.so` in the tree (gitignored); if it is deleted while `.venv/` stays, `uv sync` sees nothing to do and `import xqffi` fails, so `scripts/ensure-xqffi.sh` reinstalls the project when the file is missing; `make deps-py` and every target that runs its own `uv sync` call it (`uv sync --reinstall-package xquad` by hand). It cannot be a non-editable install: with `xqffi/__init__.py` at the repo root, Python run from the root imports the source tree ahead of site-packages. The make targets pass `--no-sync` to skip a second resolve after their own sync. For an extra, `uv sync --extra <name>`, then `uv run ...`; `uv run` keeps an installed extra, but a plain `uv sync`, including the one in `make deps-py` and `make test-py`, removes it again.
 - **Setup:** `make deps-py` runs `uv sync`, which builds `xqffi` through maturin with `cargo --locked` (the root `pyproject.toml`'s `config-settings-package`, keyed on `xquad`). The editable install's `.pth` puts the repo root on `sys.path`. Re-run after pulls that touch Rust sources or Python deps.
 
 ### Package Map
@@ -373,8 +382,8 @@ happened to share a stage barrier and nothing else:
 
 | Phase | Question it answers | What it covers |
 | --- | --- | --- |
-| `verify` | Does the workspace match what it's required to match? | clippy, rustdoc, cargo-deny (root workspace and pallet fixture), ruff, `uv.lock` freshness, the fresh-xqffi-cdylib check, the xqffi type-stub check, atomic spec-MR guard, commit-message guard, merge-request-title guard, branch containment guard, changelog render |
-| `test` | Does the workspace do what it should when executed? | unit, integration, doc tests, the specification vectors and their coverage report (Rust); pytest and example smoke tests (Python); Quip signing-layer tests; WASM no_std tests; Substrate pallet fixture |
+| `verify` | Does the workspace match what it's required to match? | clippy, rustdoc, cargo-deny (root workspace and pallet fixture), ruff, `uv.lock` freshness, Python advisories and licenses (pip-audit, `python-deny.toml`), the fresh-xqffi-cdylib check, the xqffi type-stub check, the uv cache-keys completeness check, atomic spec-MR guard, commit-message guard, merge-request-title guard, branch containment guard, changelog render and filter check |
+| `test` | Does the workspace do what it should when executed? | unit, integration, doc tests, the specification vectors and their coverage report (Rust); pytest and example smoke tests (Python); Quip signing-layer tests; WASM no_std tests; Substrate pallet fixture; the Python suite and the signing-layer tests on native Windows |
 | `hardware` | Does it work on real hardware? | CUDA, D-Wave QPU, and Metal solver tests on real hardware (protected refs only) |
 | `docs` | Is the documentation correct and buildable? | generated-docs freshness, docs drift guard, package README length guard, mdbook build, GitLab Pages publish (release tags only) |
 | `release` | Is the artefact publishable, and (on a tag) published? | `release:validate` packaging checks on every pipeline including tags; crates.io + PyPI publishing and GitLab Release notes via git-cliff on a pushed tag |
@@ -382,28 +391,28 @@ happened to share a stage barrier and nothing else:
 **Gating topology.** `verify:*` and `test:*` jobs all carry `needs: []`
 and start together at t=0 -- peers, not a chain; a `verify` failure does
 not hold `test` back. Every `hardware:*` job then `needs:` the full
-verify+test set, so nothing touches real hardware before the code is
-known to compile and pass its own test suite -- a GPU, a metered D-Wave
-QPU token, and a macOS runner are all scarce and/or billed, and none of
-them should be spent on code that does not even build. `docs:*` and
-`release:validate` jobs in turn `needs:` verify+test+hardware, and the
-tag-only publish chain (`release:crates` -> `release:pypi` ->
-`release:notes`) is gated transitively through `release:validate`'s
-`needs:` edge rather than through the stage barrier -- so the
-documentation site and the release path both wait on hardware being
-proven, not just on the workspace compiling. The accepted tradeoff: an
-offline GPU runner or an expired D-Wave token stalls the documentation
-site, even though nothing in the docs content depends on hardware
-passing -- we would rather stall the docs than publish a book
-describing an opcode or solver behaviour the hardware suite just
-proved broken. On a tag the same gate now sits ahead of the publish
-chain too, so the same expired token stalls a release and not just the
-docs -- `test:substrate`'s cold-cache build is the largest single wait
-on that path. The exact graph and per-edge reasoning (including why
-`hardware:*` needs are marked `optional: true`) live in
+verify+test set but `test:windows` (see "Windows" below), so nothing
+touches real hardware before the code is known to compile and pass its
+own test suite -- a GPU, a metered D-Wave QPU token, and a macOS runner
+are all scarce and/or billed, and none of them should be spent on code
+that does not even build. `docs:*` and `release:validate` jobs in turn
+`needs:` verify+test+hardware, and the tag-only publish chain
+(`release:crates` -> `release:pypi` -> `release:notes`) is gated
+transitively through `release:validate`'s `needs:` edge rather than
+through the stage barrier -- so the documentation site and the release
+path both wait on hardware being proven, not just on the workspace
+compiling. The accepted tradeoff: an offline GPU runner or an expired
+D-Wave token stalls the documentation site, even though nothing in the
+docs content depends on hardware passing -- we would rather stall the
+docs than publish a book describing an opcode or solver behaviour the
+hardware suite just proved broken. On a tag the same gate now sits ahead
+of the publish chain too, so the same expired token stalls a release and
+not just the docs -- `test:substrate`'s cold-cache build is the largest
+single wait on that path. The exact graph and per-edge reasoning
+(including why `hardware:*` needs are marked `optional: true`) live in
 `.gitlab/ci/setup.yml`'s "Dependency gating" section.
 
-**Path gating.** Four jobs do not run on every pipeline. `test:wasm` and
+**Path gating.** Five jobs do not run on every pipeline. `test:wasm` and
 `test:substrate` are gated on `rules: changes:`, because each builds one
 crate (`xqvm`) into one fixture and so has a narrow, writable input
 footprint, while every other job in the pipeline is a whole-workspace
@@ -414,7 +423,12 @@ them is most of the merge-request latency available to save.
 which needs the same polkadot-sdk download, and is gated the same way.
 `release:macos-wheels` builds the macOS wheels on the small, shared Mac
 runner pool, and runs only when the wheel build's inputs change.
-All four stay unconditional on protected refs and on tags: the gate
+`test:windows` runs the Python suite on `hopper`, the group's one Windows
+machine. Its path list is most of the tree, since the suite is a
+whole-workspace check; the gate is there so that a merge request touching
+only docs, the spec or the other CI files does not depend on that one
+machine being up, because the project merges only on a green pipeline.
+All five stay unconditional on protected refs and on tags: the gate
 buys latency, not coverage, and a path list is a claim about a build
 graph that can be wrong -- keeping the protected refs unconditional
 means a wrong list costs a late signal on `main` rather than a shipped
@@ -422,12 +436,53 @@ regression. Because any of them can be absent, every `needs:` edge into
 them is `optional: true`; GitLab refuses to create a pipeline whose job
 needs an absent job. The two edges into `release:macos-wheels`, from
 `release:crates` and `release:pypi`, are the exception: all three run on
-every release tag, so that job is never absent where they are present. The path lists, the per-clause reasoning, and the
-per-entry justification live in `.gitlab/ci/test.yml`'s "Path gating"
-section, beside `verify:substrate-deny` in `.gitlab/ci/verify.yml`, and
-beside `release:macos-wheels` in `.gitlab/ci/release.yml`. Local
-`make preflight-rs` runs the first three targets unconditionally;
-`make check-macos-wheels` runs the fourth on an Apple Silicon Mac.
+every release tag, so that job is never absent where they are present.
+`test:windows` has no edge into it at all. The path lists, the
+per-clause reasoning, and the per-entry justification live in
+`.gitlab/ci/test.yml`'s "Path gating" section and beside `test:windows`
+at the bottom of that file, beside `verify:substrate-deny` in
+`.gitlab/ci/verify.yml`, and beside `release:macos-wheels` in
+`.gitlab/ci/release.yml`. Local `make preflight-rs` runs the first three
+targets unconditionally; `make check-macos-wheels` runs the fourth on an
+Apple Silicon Mac, and `scripts/run-windows-tests.ps1` runs the fifth on
+a Windows machine.
+
+**Windows.** `test:windows` fails hard, so a Windows regression turns the
+pipeline red and blocks the merge request it ran on, but it is in
+neither `.needs-gates` list: no `hardware:*`, `docs:*` or release job
+waits on it, and a tag publishes whether or not `hopper` is up. Windows
+installs from the sdist, so nothing a tag uploads depends on that job;
+the release merge request's checklist asks for it green instead. When
+`hopper` is down for longer than a retry, set the project CI/CD variable
+`XQUAD_WINDOWS_SUITE` to `off`: the job is then created nowhere, and
+nothing tests Windows until the variable is removed. The script reads its
+uv pin from the Makefile and repeats the `test-py` and `test-quip-sign`
+selections, which `scripts/tests/test_run_windows_tests.py` holds to the
+Makefile's.
+
+`hopper` is one persistent machine, and the same runner account runs
+merge request code and protected-ref and tag jobs on it, so a merge
+request could leave something behind for a later protected run. The job
+sets `XQUAD_WINDOWS_BUILD_DIR_TOOLS=1`, which makes the script fetch uv,
+rustup and the toolchain into the build directory on every run, the first
+two against pinned checksums, keep `CARGO_HOME`, `RUSTUP_HOME` and `TEMP`
+there, drop the runner account's profile from `PATH`, clear the
+environment variables that steer those tools, read no user-level uv
+config, and fail if a tool resolves anywhere else, if uv has a system
+config, or if a cargo config or a `pyproject.toml` sits above the
+checkout; run by hand without it, the script uses the host's rustup. A
+`UV_VERSION` bump in the Makefile needs the new checksum in
+`scripts/run-windows-tests.ps1`. The cache holds no rustup proxies, and
+protected refs and tags push it without restoring it: with no cache
+server the runner keeps the archives as plain files on `hopper`, which
+merge request code can overwrite whatever key its YAML names, and
+`target/` holds build-script executables. Those runs therefore build
+cold, and merge requests queue behind them for `hopper`. What a protected
+run still takes from the host -- the system tools, the runner's own `PATH`
+directory, and files the runner account can write outside the build
+directory that a tool finds on its own -- only a runner that keeps merge
+request jobs off that account removes; `test:windows`' comment in
+`.gitlab/ci/test.yml` and QUI-2713 carry the detail.
 
 **CI signals.** Two reds are expected, and each means a step of the release protocol is outstanding rather than that something is broken. Do not "fix" either by anything but the step it names:
 
@@ -455,9 +510,9 @@ Jobs are authored in per-stage files under `.gitlab/ci/` and composed via `inclu
 Caveats:
 
 - Pre-conventional-commits history (everything before QUI-480) is filtered out by `filter_unconventional = true`; only commits on or after the QUI-480 enforcement appear in the rendered output. `make changelog` renders the whole unreleased history with no other scoping, so an empty render is the expected state until the first user-visible `feat`/`fix` lands.
-- `chore`, `style`, `test`, `ci`, `build` are **dropped silently** -- if a commit under one of those types ships a user-visible change (e.g. a security-relevant dep bump under `chore`), promote it to `feat`/`fix`/`security` before merging or it will be invisible in release notes.
-- `cliff.toml`'s `tag_pattern` scopes each release's notes to that release alone: it is three numeric fields and nothing else, so a prerelease tag (`-rcN`, `-betaN`) never becomes a range boundary and its commits fold into the following release's section instead of getting a page of their own. `changelog-release` (the Makefile target `release:notes` invokes) pairs this with an explicit `PREV..VERSION` range, where `PREV` is the nearest release predecessor tag (`git describe --exclude='*-*'`, the same pattern in glob form), rather than an unbounded `--tag`. `release:notes` and `docs:publish` match the same pattern, so a prerelease publishes to both registries with no Release page and no documentation. `make check-release-notes` (`scripts/check-release-notes.sh`, run as part of `lint-policy` / `verify:policy`) is the regression guard: it renders every release tag's range plus the pre-tag preview and asserts each yields exactly one `## [` heading. Mirror the pattern wherever a tag is classified; a denylist of prerelease spellings is what let `-beta` through before.
-- Before tagging a release, run `make changelog-release VERSION=vX.Y.Z` locally to preview what the GitLab Release page will say -- the render contains exactly one section. Bad commit subjects can be fixed on the source branch and re-merged before the tag is cut.
+- `chore`, `style`, `test`, `ci`, `build`, `release` are **dropped silently** -- if a commit under one of those types ships a user-visible change (e.g. a security-relevant dep bump under `chore`), promote it to `feat`/`fix`/`security` before merging or it will be invisible in release notes. So are the scopes `ci`, `scripts`, `plan`, `agents` and `conformance` under any type, and any commit with a `Changelog: skip` trailer. A breaking change is the exception to all of these: it is always listed, in its type's group or under Changed for a dropped type. `make check-changelog-filters` (in `lint-policy`) holds `cliff.toml` to these rules. Ticket ids are stripped from subjects, in any case: the release page is public. A release summary that names one is tagged with the "summary missing" placeholder instead, and `release:notes` fails rather than publish one.
+- `cliff.toml`'s `tag_pattern` scopes each release's notes to that release alone: it is three numeric fields and nothing else, so a prerelease tag (`-rcN`, `-betaN`) never becomes a range boundary and its commits fold into the following release's section instead of getting a page of their own. `changelog-release` (which `release:notes` runs through `release-page`) pairs this with an explicit `PREV..VERSION` range, where `PREV` is the nearest release predecessor tag (`git describe --exclude='*-*'`, the same pattern in glob form), rather than an unbounded `--tag`. `release:notes` and `docs:publish` match the same pattern, so a prerelease publishes to both registries with no Release page and no documentation. `make check-release-notes` (`scripts/check-release-notes.sh`, run as part of `lint-policy` / `verify:policy`) is the regression guard: it renders every release tag's range plus the pre-tag preview and asserts each yields exactly one `## [` heading. Mirror the pattern wherever a tag is classified; a denylist of prerelease spellings is what let `-beta` through before.
+- Before tagging a release, run `make changelog-release VERSION=vX.Y.Z` locally to preview the changelog the GitLab Release page will carry -- the render contains exactly one section -- and `make release-page VERSION=vX.Y.Z SUMMARY=<file>` for the whole page, with the release merge request's summary in that file. Bad commit subjects can be fixed on the source branch and re-merged before the tag is cut.
 
 ## Local overrides
 

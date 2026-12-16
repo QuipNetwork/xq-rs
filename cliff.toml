@@ -40,13 +40,6 @@ body = """
 {{ commit.message | upper_first }}\
 {% if commit.breaking %} \
 **[BREAKING]**\
-{% endif %}\
-{% if commit.footers %}\
-{% for footer in commit.footers %}\
-{% if footer.token == "Fixes" or footer.token == "Implements" or footer.token == "Closes" %}\
- ({{ footer.token }} {{ footer.value }})\
-{% endif %}\
-{% endfor %}\
 {% endif %}
 {% endfor %}\
 {% endfor %}\n
@@ -112,6 +105,22 @@ tag_pattern = "^v[0-9]+\\.[0-9]+\\.[0-9]+$"
 topo_order   = false
 sort_commits = "newest"
 
+# The release notes are a public page (the GitLab Release, mirrored to
+# GitHub), so no ticket id reaches them, in any case. Preprocessors
+# rewrite the raw message before it is parsed. The first removes a
+# ticket footer line whole (`Fixes QUI-12`, `Refs: QUI-12, QUI-34`):
+# stripping only the id would leave a bare `Fixes:` footer, and
+# git-cliff then misses a `BREAKING CHANGE:` footer below it. The second
+# drops a bracketed group that holds an id, `(QUI-12)`,
+# `(QUI-12 and QUI-34)`, `[QUI-12]`, the third any id left in running
+# text. `release:notes` fails rather than publish a page that still
+# carries one (scripts/release-page.py).
+commit_preprocessors = [
+    { pattern = '(?mi)^(?:fixes|implements|closes|refs|part of):?[ \t]+#?QUI-\d+(?:,[ \t]*#?QUI-\d+)*[ \t]*$\n?', replace = "" },
+    { pattern = '(?i)[ \t]*[(\[][^()\[\]\n]*\bQUI-\d+\b[^()\[\]\n]*[)\]]', replace = "" },
+    { pattern = '(?i)[ \t]*\bQUI-\d+\b', replace = "" },
+]
+
 # Conventional-commit type -> Keep-a-Changelog section. `chore`,
 # `style`, `test`, `ci`, `build` are deliberately dropped: they're
 # bookkeeping and rarely user-visible. Anything truly user-facing
@@ -124,11 +133,10 @@ sort_commits = "newest"
 #
 # The merge-skip entry must stay first. Merge commits are dropped
 # today only incidentally, because `filter_commits = true` drops
-# whatever no parser matches -- but the catch-all `BREAKING CHANGE`
-# parser below would pull a merge commit straight into the changelog
-# if an MR description happened to contain that string. Matches both
-# the historical "Merge branch ..." form and this repo's newer
-# "merge: ..." form.
+# whatever no parser matches -- but a parser further down that matched
+# a merge commit's text would pull it straight into the changelog.
+# Matches both the historical "Merge branch ..." form and this repo's
+# newer "merge: ..." form.
 #
 # `exclude_merge_commits = true` was tried instead and rejected: it is
 # accepted by git-cliff 2.13.1 (the pinned version) and then silently
@@ -137,6 +145,31 @@ sort_commits = "newest"
 # output either way. Do not reach for it again.
 commit_parsers = [
     { message = "^[Mm]erge", skip = true },
+    # Breaking changes come next, each into its type's group, ahead of
+    # every skip rule. `protect_breaking_commits` keeps a breaking commit
+    # that a skip rule caught but leaves it without a group, and it then
+    # renders under its raw type (`### Build`, `### Ci` on v0.6.0). Both
+    # spellings: `!` after the type or scope, or a `BREAKING CHANGE:`
+    # footer. `message` is the whole message, hence `\A` and `(?ms)`.
+    { message = '(?ms)\Afeat(\([^)]*\))?(!:|:.*^BREAKING[ -]CHANGE:)', group = "Added" },
+    { message = '(?ms)\Afix(\([^)]*\))?(!:|:.*^BREAKING[ -]CHANGE:)', group = "Fixed" },
+    { message = '(?ms)\Aperf(\([^)]*\))?(!:|:.*^BREAKING[ -]CHANGE:)', group = "Performance" },
+    { message = '(?ms)\Adocs(\([^)]*\))?(!:|:.*^BREAKING[ -]CHANGE:)', group = "Documentation" },
+    { message = '(?ms)\Asecurity(\([^)]*\))?(!:|:.*^BREAKING[ -]CHANGE:)', group = "Security" },
+    { message = '(?ms)\Adeprecate(\([^)]*\))?(!:|:.*^BREAKING[ -]CHANGE:)', group = "Deprecated" },
+    { message = '(?ms)\A[a-z]+(\([^)]*\))?(!:|:.*^BREAKING[ -]CHANGE:)', group = "Changed" },
+    # Off the page by the author's choice: a `Changelog: skip` trailer
+    # (CONTRIBUTING.md, "Release notes"), in any case, in the message's
+    # last paragraph. Matched on the whole message, not as a footer: a
+    # ticket line above it would make git-cliff read the trailer's
+    # paragraph as body. The ticket-footer preprocessor has removed
+    # such a line by now, so a ticket paragraph after the trailer leaves
+    # it last.
+    { message = '(?mi)^changelog:[ \t]*skip[ \t]*$(?:\n[^\n]+)*\n*\z', skip = true },
+    # Internal scopes, whatever the type: CI, repository scripts, plans,
+    # agent config and the conformance harness are not part of what a
+    # release ships.
+    { message = "^[a-z]+\\((ci|scripts|plan|agents|conformance)\\):", skip = true },
     { message = "^feat", group = "Added" },
     { message = "^fix", group = "Fixed" },
     { message = "^perf", group = "Performance" },
@@ -148,8 +181,6 @@ commit_parsers = [
     { message = "^docs", group = "Documentation" },
     { message = "^security", group = "Security" },
     { message = "^deprecate", group = "Deprecated" },
-    # Catch-all -- breaking changes from any other type still surface.
-    { body = ".*BREAKING CHANGE.*", group = "Changed" },
     # Drop chore/style/test/ci/build/release silently.
     { message = "^chore", skip = true },
     { message = "^release", skip = true },
@@ -158,11 +189,3 @@ commit_parsers = [
     { message = "^ci", skip = true },
     { message = "^build", skip = true },
 ]
-
-# Auto-link any QUI-NNN reference appearing in a rendered entry to
-# its Linear ticket. Catches both subject-line scope refs and the
-# `Fixes QUI-NNN` / `Implements QUI-NNN` trailers rendered inline by
-# the body template above.
-[[git.link_parsers]]
-pattern = "QUI-(\\d+)"
-href    = "https://linear.app/quip-network/issue/QUI-$1"

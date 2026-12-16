@@ -25,8 +25,11 @@ Quip accounts and order receipts. Each command module imports only
 
 from __future__ import annotations
 
+from typing import Any
+
 import click
 
+from xquad.cli._interrupt import InterruptibleGroup
 from xquad.cli.asm import asm
 from xquad.cli.check import check
 from xquad.cli.dis import dis
@@ -36,14 +39,25 @@ from xquad.cli.run import run
 __all__ = ["main"]
 
 
+class _XquadGroup(click.Group):
+    """The root group, named `xquad` in usage and error lines however it was started.
+
+    click otherwise takes the name from `argv[0]`: `xquad.EXE` for the script
+    Windows installs, `python -m xquad` for the module.
+    """
+
+    def main(self, args: Any = None, prog_name: str | None = None, **extra: Any) -> Any:
+        return super().main(args, prog_name or "xquad", **extra)
+
+
 # Children inherit the help option names.
-@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+@click.group(cls=_XquadGroup, context_settings={"help_option_names": ["-h", "--help"]})
 @click.version_option(None, "-V", "--version", package_name="xquad", prog_name="xquad", message="%(prog)s %(version)s")
 def main() -> None:
     """XQuad toolchain driver."""
 
 
-@main.group()
+@main.group(cls=InterruptibleGroup)
 def vm() -> None:
     """XQVM tools: assemble, disassemble, run and check bytecode."""
 

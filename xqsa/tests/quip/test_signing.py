@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import stat
 from types import SimpleNamespace
@@ -65,6 +66,7 @@ from xqsa.quip.signing import (
     submit_and_watch,
 )
 
+from .conftest import set_home
 from .test_client import FAKE_EXTENSIONS, FakeRuntimeConfig, FakeRuntimeMetadata
 
 pytestmark = pytest.mark.quip
@@ -430,6 +432,7 @@ class TestKeystore:
         assert loaded.account_id == loaded.signer.account_id
         assert created.signer.account_id == loaded.signer.account_id
 
+    @pytest.mark.skipif(os.name != "posix", reason="Windows has no owner-only mode bits: stat reports 0o666")
     def test_generated_file_is_0600(self, tmp_path) -> None:
         path = tmp_path / "keystore.json"
         generate_keystore(path)
@@ -965,3 +968,19 @@ class TestSubmitAndWatch:
         assert receipt.error is not None
         assert "ExtrinsicFailed" in receipt.error
         assert receipt.is_success is False
+
+
+@pytest.mark.parametrize(
+    "open_keystore",
+    [quip_signing.generate_keystore, quip_signing.load_keystore, quip_signing.load_or_generate_keystore],
+    ids=["generate", "load", "load-or-generate"],
+)
+def test_mistyped_user_path_raises_and_creates_nothing(open_keystore, monkeypatch, tmp_path):
+    # A home named after the user is what lets Windows guess ``~other`` to be the folder beside it.
+    home = tmp_path / "home"
+    home.mkdir()
+    set_home(monkeypatch, home)
+    monkeypatch.setenv("USERNAME", home.name)
+    with pytest.raises(RuntimeError, match="home directory"):
+        open_keystore("~typo_qui2643/k.json")
+    assert not (tmp_path / "typo_qui2643").exists()

@@ -34,6 +34,7 @@ import sys
 import types
 import warnings
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import MagicMock
 
 import pytest
@@ -67,6 +68,7 @@ from xqsa.quip.codec import (
 )
 from xqsa.quip.resolution import ResolutionSingleBest, ResolutionTopNEqual, ResolutionTopNWeighted
 from xqsa.solver import SolverResult
+from xqsa.tests.quip.conftest import set_home
 
 # ---------------------------------------------------------------------------
 # Shared fixtures: small, hand-checkable topologies
@@ -1349,10 +1351,10 @@ class TestSolverQuipConstruction:
 
     @staticmethod
     def _install_with_home(monkeypatch, tmp_path) -> MagicMock:
-        """Install the fakes with ``HOME`` at ``tmp_path``; return ``HybridSigner``."""
+        """Install the fakes with the home directory at ``tmp_path``; return ``HybridSigner``."""
         _install(monkeypatch, _default_iface())
         _clear_quip_env(monkeypatch)
-        monkeypatch.setenv("HOME", str(tmp_path))
+        set_home(monkeypatch, tmp_path)
         from xqsa.quip import signing as quip_signing
 
         fake = sys.modules["quip_signer"]
@@ -2887,7 +2889,7 @@ class TestSolverQuipCollect:
         assert result.metadata["best_energy_milli"] == ranked
 
     def test_missing_pallet_field_raises_typed_error(self, monkeypatch) -> None:
-        # A pre-release field rename must surface as QuipJobFailedError, not a
+        # A runtime-upgrade field rename must surface as QuipJobFailedError, not a
         # bare KeyError escaping the QuipError hierarchy.
         from xqsa.quip import QuipJobFailedError
 
@@ -4418,7 +4420,7 @@ class TestSettleProposal:
 
     def test_positional_order_id_is_not_trusted(self) -> None:
         # A bare-positional attribute list is deliberately NOT trusted: a
-        # reordered pre-release event layout could otherwise yield a
+        # runtime upgrade that reorders the event layout could otherwise yield a
         # plausible-but-wrong id and settle the wrong order.
         from xqsa.quip import QuipMetadataError
 
@@ -4651,7 +4653,10 @@ class TestSignerPrecedence:
         from xqsa.quip import SolverQuip
 
         self._configure(monkeypatch, tmp_path, ())
+        # A home named after the user, as on a real Windows profile: without it Windows does not guess at all.
+        monkeypatch.setenv("USERNAME", Path.home().name)
         monkeypatch.setenv("QUIP_KEYSTORE", "~nosuchuser_qui1610/k.json")
         with pytest.raises(RuntimeError, match="home directory"):
             SolverQuip(url="ws://fake")
         assert not (tmp_path / "~nosuchuser_qui1610").exists()
+        assert not (Path.home().parent / "nosuchuser_qui1610").exists()

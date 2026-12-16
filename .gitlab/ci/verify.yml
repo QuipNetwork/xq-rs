@@ -1,9 +1,10 @@
 # Verify phase -- does the workspace match what it is required to match?
 # Rust lint/policy checks (formatting, clippy, rustdoc, cargo-deny, the
 # changelog smoke render, the atomic spec-MR guard, the commit-message
-# guard), the Python lint (ruff) and the fresh-xqffi-cdylib guarantee all
-# live here -- see setup.yml's verify-vs-test header for
-# what makes these `verify` jobs rather than `test` jobs.
+# guard), the Python lint (ruff), the Python dependency gate (pip-audit
+# and licenses) and the fresh-xqffi-cdylib guarantee all live here --
+# see setup.yml's verify-vs-test header for what makes these `verify`
+# jobs rather than `test` jobs.
 #
 # Reuses the workspace's `make` targets so the CI definition and the
 # local workflow stay identical. Changing a lint rule means updating the
@@ -12,10 +13,10 @@
 # All six jobs carry `needs: []` and start at t=0 alongside every
 # `test:*` job -- verify and test are peers, not a chain. See setup.yml's
 # "Dependency gating" section for the full topology and why hardware:*
-# waits on all eleven of them. Five of the six here are created on every
-# pipeline; verify:substrate-deny is path-gated (see its own comment at
-# the bottom of this file), as are two of the five `test:*` jobs (see
-# test.yml's "Path gating" section).
+# waits on eleven of the twelve (all but test:windows). Five of the six
+# here are created on every pipeline; verify:substrate-deny is path-gated
+# (see its own comment at the bottom of this file), as are three of the
+# six `test:*` jobs (see test.yml's "Path gating" section).
 #
 # Templates and shared script fragments (`.rust`, `.rust-tools`,
 # `.python`, `.python-tools`, `.fragments`, ...) live in
@@ -55,13 +56,17 @@ verify:rust:
     script:
         - make -k lint-rust
 
-# Policy checks -- advisory + license scanning (cargo-deny), the
-# cliff.toml smoke render (git-cliff, catches broken templates or
-# parser regexes before a tagged release tries and fails to generate
-# release notes), the atomic spec-MR guard, and the commit-message
-# guard -- merged into one job running `make -k lint-policy`
-# (fmt-check-toml lint-deny-rs render-changelog check-atomic-spec
-# check-commit-messages). All five ask "does the repo still agree with
+# Policy checks -- TOML formatting, advisory + license scanning
+# (cargo-deny), the cliff.toml smoke render (git-cliff, catches broken
+# templates or parser regexes before a tagged release tries and fails
+# to generate release notes), the atomic spec-MR guard, the
+# commit-message guard, the release-notes range guard, the
+# release-notes filter check, the branch containment guard and the
+# main direct-push guard -- merged into one job running `make -k
+# lint-policy` (fmt-check-toml lint-deny-rs render-changelog
+# check-atomic-spec check-commit-messages check-release-notes
+# check-changelog-filters check-branch-containment
+# check-main-direct-push). All nine ask "does the repo still agree with
 # its own policy", not "does the workspace compile / behave" -- see
 # setup.yml's verify-vs-test header.
 #
@@ -113,17 +118,20 @@ verify:rust:
 # the script prints a skip line and exits 0. Same degrade-quietly
 # shape as the two range guards on an empty commit range.
 #
-# `GIT_DEPTH: 0` is required by three of the five checks: git-cliff walks
-# full history to render changelog sections (this mirrors
-# `release:notes`'s override), and the two range-based guards
-# (atomic-spec-mr, commit-messages) need the merge-base between this
-# ref and main to exist as a real commit in the fetched history -- a
-# shallow clone can silently truncate that walk.
+# `GIT_DEPTH: 0` is required by the checks that walk history: git-cliff
+# walks full history to render changelog sections (render-changelog and
+# check-release-notes; this mirrors `release:notes`'s override), and the
+# range-based guards (atomic-spec-mr, commit-messages, branch
+# containment, main direct-push) need the merge-base with main, or the
+# start of the pushed range, to exist as a real commit in the fetched
+# history -- a shallow clone can silently truncate that walk.
+# check-changelog-filters builds its own throwaway repository and reads
+# none of this one's history.
 #
 # Runs on `.rust-tools` with CARGO_TOOLS: taplo,cargo-deny,git-cliff
 # rather than `.rust` or `.alpine`: all three are cargo-installed tools
 # (scripts/cargo-tools.lock), so the job needs cargo on PATH, but none
-# of the five checks compile the workspace -- `cargo deny check` works
+# of the nine checks compile the workspace -- `cargo deny check` works
 # from Cargo.lock plus its own bundled advisory DB, so losing the
 # registry/target cache in exchange for the `.cargo/bin/`-only cache
 # should be fine. `.rust-tools` installs just the named tools, so this
@@ -147,7 +155,7 @@ verify:rust:
 # 5.2 and git 2.47 at /usr/bin via its buildpack-deps base, so no `apk
 # add` equivalent is needed.
 #
-# One rule set for all five checks: lint:atomic-spec-mr used to be
+# One rule set for all of its checks: lint:atomic-spec-mr used to be
 # gated to `$CI_PIPELINE_SOURCE == "merge_request_event"` only, on the
 # grounds that "the guard is about MR shape, not about branch-level
 # pushes" -- cargo-deny and the changelog render, by contrast, always
@@ -231,15 +239,20 @@ verify:policy:
 # `make lint-py` / `make fmt-check-py` run ruff only, through a separately
 # pinned `uvx` install (see the Makefile's RUFF_VERSION) -- neither needs
 # the project synced, so this stays off `.python` and its maturin build
-# of xqffi's cdylib.
+# of xqffi's cdylib. `make lint-deny-py` is the Python side of cargo-deny
+# (QUI-2715): pip-audit at the Makefile's PIP_AUDIT_VERSION over every
+# package uv.lock pins, then each one's PyPI license against
+# python-deny.toml. It reads the lock and the network only, so it fits
+# the same sync-free job.
 verify:python:
     stage: verify
     extends: .python-tools
     needs:
         - job: dependency-gate
           optional: true
-    # 10m: no compile anywhere in the job -- a cold run only fetches uv
-    # and the pinned ruff. See setup.yml's "Job timeouts" section.
+    # 10m: no compile anywhere in the job -- a cold run only fetches uv,
+    # the pinned ruff and pip-audit, and one PyPI metadata request per
+    # locked package. See setup.yml's "Job timeouts" section.
     timeout: 10m
     script:
         - make -k lint-py
@@ -249,6 +262,7 @@ verify:python:
         # PATH only, no project sync, so it fits this cheap job rather
         # than a synced one like `.python` or the new `verify:xqffi`.
         - make -k check-uv-lock
+        - make -k lint-deny-py
 
 # Fresh-xqffi-cdylib guarantee (QUI-1199). `xquad/__init__.py` eagerly
 # imports `vm`/`asm`/`program`/`checker`, each doing a top-level `from
@@ -263,10 +277,11 @@ verify:python:
 # (an explicit `maturin develop` after every sync) and enforced nowhere
 # else -- nothing failed if a caller quietly ran against a stale cached
 # wheel instead. Since QUI-1824 every `uv sync` rebuilds the cdylib when a
-# Rust input listed in the root pyproject.toml's `cache-keys` changed. This
-# job does not prove that list is complete: a fresh clone rebuilds the
-# cdylib whatever the list holds (see below). It proves the rebuilt
-# cdylib satisfies the Python surface. The one path that would have
+# Rust input listed in the root pyproject.toml's `cache-keys` changed.
+# check-xqffi-fresh does not prove that list is complete: a fresh clone
+# rebuilds the cdylib whatever the list holds (see below). It proves the
+# rebuilt cdylib satisfies the Python surface; `check-cache-keys`, further
+# down, is what holds the list complete. The one path that would have
 # caught a violation sat behind `.hardware`'s protected-ref rule, so it
 # never ran on a merge request -- exactly the blind spot this ticket
 # exists to close. This job is what makes the guarantee systematic
@@ -323,6 +338,14 @@ verify:python:
 # other fails. check-stubs' own deps-py prerequisite re-syncs without the
 # dwave extra; `.venv/` is excluded from this job's cache, so the resync
 # does not carry into the next run.
+#
+# `check-cache-keys` (QUI-1842) rides here too. It compares the
+# `cache-keys` list with the files the xqffi build reads, taken from
+# cargo's dep-info and `cargo metadata`, and fails naming any the list
+# misses -- the gap a fresh clone hides from check-xqffi-fresh. It runs a
+# plain `cargo build -p xqffi` for the dep-info, and this is the job whose
+# `target/` already holds that crate's dependencies from the maturin
+# build, so the build recompiles pyo3 and xqffi and nothing else.
 verify:xqffi:
     stage: verify
     tags: [docker, amd64]
@@ -359,7 +382,7 @@ verify:xqffi:
     # one that is merely slow.
     timeout: 30m
     script:
-        - make -k check-xqffi-fresh check-stubs
+        - make -k check-xqffi-fresh check-stubs check-cache-keys
 
 # cargo-deny over the standalone pallet fixture (`make -k
 # lint-deny-fixture`). The root `cargo deny check` in verify:policy sees
@@ -417,6 +440,18 @@ verify:substrate-deny:
           optional: true
     rules:
         - if: $CI_COMMIT_TAG
+        # The cache writer (QUI-2638); see the note on `cache:` below. It
+        # changes the cache policy and nothing else: every pipeline it
+        # matches was already admitted, a protected ref by the clause
+        # after it and a merge request by the lock's place in the path
+        # list. It has to sit above both, because the first match wins
+        # and neither of them sets the variable.
+        - if: $CI_COMMIT_REF_PROTECTED == "true" || $CI_PIPELINE_SOURCE == "merge_request_event"
+          changes:
+              paths:
+                  - fixtures/pallet-xqvm/Cargo.lock
+          variables:
+              SUBSTRATE_DENY_CACHE_POLICY: pull-push
         - if: $CI_COMMIT_REF_PROTECTED == "true"
         - if: $CI_PIPELINE_SOURCE == "merge_request_event"
           changes:
@@ -427,6 +462,10 @@ verify:substrate-deny:
               compare_to: refs/heads/main
     variables:
         CARGO_TOOLS: taplo,cargo-deny
+        # The fixture cache entry's policy. `pull` unless the writer rule
+        # above matched; `rules:variables` overrides a job variable of
+        # the same name.
+        SUBSTRATE_DENY_CACHE_POLICY: pull
     # 20m: nothing compiles, but a cold run clones the polkadot-sdk fork
     # and downloads every crate in the fixture graph before cargo-deny can
     # resolve it. That download is the part of test:substrate's 40m cold
@@ -440,6 +479,41 @@ verify:substrate-deny:
     # keeps it apart from test:substrate's entry on the same lock, which
     # also carries the fixture's `target/` -- restoring that here would
     # unpack a full FRAME build this job never reads.
+    #
+    # The second entry is pulled, and written only by a pipeline that
+    # changes the fixture's lock (QUI-2638). Its key is a hash of that
+    # lock, so a run on an unchanged lock restores everything the next
+    # one needs and has nothing new to save. Left at the default
+    # pull-push it archived and uploaded both directories again after
+    # every cache hit, and on the hoare runner that upload twice hung
+    # until the 20m timeout after cargo-deny had already passed (jobs
+    # 18730463705 on `dev`, 18767507594 on `main`). Why the cache store
+    # hangs is QUI-2493; this only stops the job asking it for an
+    # upload it does not need.
+    #
+    # The writer rule is `changes:` on the lock, on a protected ref or a
+    # merge request. A branch name alone would not do: both hung jobs
+    # were cache hits on `dev` and `main` pushes. On a push `changes:`
+    # compares with the previous push, so the push that lands a new lock
+    # on `dev`, `main` or a release branch writes its entry. In a merge
+    # request it compares with the merge base, so the merge request that
+    # changes the lock writes the new entry before it merges. Merge
+    # request jobs here read and write the same `-protected` entry as
+    # `dev` and `main` (job 18846864861), so that is the entry the
+    # target branch restores once the merge lands. A branch pipeline
+    # with no merge request never writes.
+    #
+    # What this gives up: the rule cannot see whether the entry already
+    # exists, so every pipeline that matches it uploads again, including
+    # each later pipeline of a merge request that changes the lock and a
+    # retry of the push that lands it. Otherwise the entry stays as the
+    # first writer left it. If that upload fails, or a later job lands
+    # on a runner with a different cache store, the job runs cold (the
+    # download the timeout above is sized for) until the lock next
+    # changes. To write it again by hand, run a pipeline on a protected
+    # branch from the web UI: `changes:` is always true off a push or
+    # merge-request event, so the writer rule matches. On an unprotected
+    # branch its `if` fails and the job only pulls.
     cache:
         - key:
               files:
@@ -454,5 +528,6 @@ verify:substrate-deny:
           paths:
               - .cargo/registry/
               - .cargo/git/
+          policy: $SUBSTRATE_DENY_CACHE_POLICY
     script:
         - make -k lint-deny-fixture

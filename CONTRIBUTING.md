@@ -111,6 +111,18 @@ If either check fails, regenerate the lock (`cargo check`,
 `make regen-uv-lock` runs the pinned uv; a plain `uv lock` with a newer uv
 rewrites `uv.lock` to a lock revision CI's uv does not flag.
 
+The locked Python packages are also held to a dependency policy, the
+counterpart of `cargo deny check` for the Rust graph. `make lint-deny-py`
+audits every package in `uv.lock`, all extras and groups included, with
+pip-audit, and checks each one's PyPI license against `python-deny.toml`.
+Both fail the build: an advisory not listed under `[advisories].ignore`, a
+license outside `[licenses].allow`, or a waiver that no longer matches
+anything in the lock. When the metadata states no SPDX license, read the
+package's LICENSE file and record it as a `[licenses].clarify` entry for
+the locked version; bumping that package means re-reading the file.
+`scripts/check-python-deps.py` documents the resolution order. It runs in
+`make preflight-py` and in CI's `verify:python`.
+
 Tool-version pins live in the Makefile rather than in CI configuration.
 `RUFF_VERSION` and `UV_VERSION` are each read out of the Makefile with `sed`,
 by `.githooks/pre-commit` and by `.gitlab/ci/setup.yml` respectively, rather
@@ -123,7 +135,10 @@ PATH. `make check-uv-lock` warns (it does not fail) when that differs from
 the pin, because a resolver difference between two uv versions otherwise
 shows up as `uv.lock` looking stale locally while CI is green, or the
 reverse. `PYYAML_VERSION` pins the isolated `uv run`
-environment the documentation generator uses and is consumed only within the
+environment the documentation generator uses. `PIP_AUDIT_VERSION` pins the
+pip-audit `make lint-deny-py` runs, `PIP_AUDIT_EXCLUDE_NEWER` the date its
+dependencies resolve at, and `PACKAGING_VERSION` and `CERTIFI_VERSION` the two
+libraries the check itself imports. All of them are consumed only within the
 Makefile. Cargo-installed tool versions (`taplo`, `cargo-deny`,
 `cargo-nextest`, `mdbook`, `git-cliff`, `wasm-pack`, `cargo-zigbuild`) are
 pinned separately in `scripts/cargo-tools.lock`, read directly by
@@ -138,9 +153,9 @@ single-language MR can run just its half:
 ```sh
 make preflight          # everything below, in one shot
 make preflight-rs       # fmt, clippy, rustdoc, deny (root + pallet fixture), unit/integration/doc tests + vectors, coverage report, wasm, pallet fixture
-make preflight-py       # taplo, ruff format + lint, pytest, example smoke, uv.lock freshness, xqffi stubs
+make preflight-py       # taplo, uv.lock freshness, pip-audit + licenses, ruff format + lint, pytest, example smoke, xqffi stubs
 make preflight-docs     # generated-doc freshness, docs drift, README length, prose (fetches the pinned vale)
-make preflight-policy   # changelog render, release-notes scoping, atomic spec-MR and commit-message guards
+make preflight-policy   # changelog render, release-notes scoping and filters, atomic spec-MR and commit-message guards
 ```
 
 `make preflight-release` (crate packaging dry-run plus the `xquad` Python
@@ -209,6 +224,26 @@ a forward reference crossed a loop boundary.
 
 Fixes #456
 ```
+
+### Release notes
+
+Each release's GitLab Release page lists its commits, rendered by git-cliff from `cliff.toml`. That page is public, so what a commit says in its subject is what a user reads. The changelog leaves out:
+
+- the types `chore`, `style`, `test`, `ci`, `build` and `release`;
+- the scopes `ci`, `scripts`, `plan`, `agents` and `conformance`, whatever the type;
+- ticket ids, in any case: a bracketed group holding one, such as `(QUI-NNN)` or `[QUI-NNN and QUI-MMM]`, and any other `QUI-NNN` in a subject are removed;
+- any commit with a `Changelog: skip` trailer (any case).
+
+Use the trailer for a commit the types and scopes do not catch but no user should read about: a fixup of a change made earlier in the same release, or an internal change under a public scope. It goes in the message's last paragraph, beside the sign-off:
+
+```
+fix(xqsa): restore the default seed dropped two commits ago
+
+Changelog: skip
+Signed-off-by: Jane Doe <jane@example.com>
+```
+
+A breaking change is always listed, with or without the trailer.
 
 ## Semver Compliance
 

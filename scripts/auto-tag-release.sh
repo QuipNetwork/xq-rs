@@ -12,19 +12,23 @@
 # pushed SHA in squash_commit_sha instead; dropping either check would
 # silently stop auto-tagging squash-merged (or non-squash-merged)
 # release MRs. If the branch matches release/vX.Y.Z, the version is
-# extracted and the git tag is pushed via `glab api`. The GitLab
-# Release page is created separately by release:notes once git-cliff
-# notes are ready. Any other push exits cleanly (exit 0), since a
-# push to main that isn't a release merge is the expected common case,
-# not a failure. The lookup is retried a bounded number of times before
-# that conclusion is drawn -- see the comment on the loop for why an
-# empty result is ambiguous now that the job starts at t=0.
+# extracted and the git tag is pushed via `glab api`, annotated with the
+# release summary from the MR description (scripts/release-summary.sh).
+# Reading it here, from the MR as it stood at merge, freezes it: a later
+# edit to the description cannot change the release. The GitLab Release
+# page is created separately by release:notes, which reads the summary
+# back from the tag message once git-cliff notes are ready. Any other
+# push exits cleanly (exit 0), since a push to main that isn't a release
+# merge is the expected common case, not a failure. The lookup is
+# retried a bounded number of times before that conclusion is drawn --
+# see the comment on the loop for why an empty result is ambiguous now
+# that the job starts at t=0.
 #
 # That exit-0 path is distinct from a failure to *query* the API in the
 # first place. This script runs under `set -euo pipefail`, unlike the
 # inline job script it replaced, so a failing `glab api` call now
 # aborts the script with a non-zero exit instead of yielding an empty
-# SOURCE_BRANCH and falling through to the "nothing to tag" exit 0.
+# MERGED_MR and falling through to the "nothing to tag" exit 0.
 # That is deliberate: a silently skipped release tag is worse than a
 # red pipeline, the same invisible-failure class `needs: []` plus
 # `interruptible: false` were added to close in release:auto-tag. Note
@@ -67,13 +71,13 @@ set -euo pipefail
 # reach exit 0, and it pays the full retry budget to get there. Three
 # attempts is two sleeps, so ~10s -- long enough for API propagation,
 # cheap enough to spend on every ordinary push to main.
-SOURCE_BRANCH=""
+MERGED_MR=""
 for attempt in 1 2 3; do
-    SOURCE_BRANCH=$(glab api \
+    MERGED_MR=$(glab api \
         "projects/${CI_PROJECT_ID}/merge_requests?state=merged&target_branch=main&order_by=updated_at&sort=desc&per_page=100" \
-        | jq -r ".[] | select(.merge_commit_sha == \"${CI_COMMIT_SHA}\" or .squash_commit_sha == \"${CI_COMMIT_SHA}\") | .source_branch")
+        | jq -c "first(.[] | select(.merge_commit_sha == \"${CI_COMMIT_SHA}\" or .squash_commit_sha == \"${CI_COMMIT_SHA}\")) // empty")
 
-    if [ -n "$SOURCE_BRANCH" ]; then
+    if [ -n "$MERGED_MR" ]; then
         break
     fi
 
@@ -83,10 +87,12 @@ for attempt in 1 2 3; do
     fi
 done
 
-if [ -z "$SOURCE_BRANCH" ]; then
+if [ -z "$MERGED_MR" ]; then
     echo "No merged MR found for this commit -- nothing to tag."
     exit 0
 fi
+
+SOURCE_BRANCH=$(printf '%s' "$MERGED_MR" | jq -r '.source_branch')
 
 echo "Merged from branch: ${SOURCE_BRANCH}"
 
@@ -98,11 +104,18 @@ if [ -z "$VERSION" ]; then
 fi
 
 echo "Detected release merge: v${VERSION}"
+
+# Never fails on content: with no summary between the markers it prints
+# a placeholder the release page shows, so the tag still goes out.
+TAG_MESSAGE=$(printf '%s' "$MERGED_MR" | jq -r '.description // ""' | bash "$(dirname "$0")/release-summary.sh")
+echo "Tag message:"
+printf '%s\n' "$TAG_MESSAGE"
+
 if ! TAG_OUT=$(glab api "projects/${CI_PROJECT_ID}/repository/tags" \
     --method POST \
     -f "tag_name=v${VERSION}" \
     -f "ref=${CI_COMMIT_SHA}" \
-    -f "message=xquad v${VERSION}" 2>&1); then
+    -f "message=${TAG_MESSAGE}" 2>&1); then
     if echo "$TAG_OUT" | grep -qi "already exists"; then
         echo "Tag v${VERSION} already exists -- skipping."
     else

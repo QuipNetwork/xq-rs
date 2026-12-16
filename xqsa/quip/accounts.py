@@ -61,6 +61,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+# Windows has no user database to ask, so ``expanduser`` guesses where another user's home directory is.
+_GUESSES_USER_HOMES = os.name == "nt"
+
 Level = Literal["project", "user"]
 
 _LEVELS = ("project", "user")
@@ -413,11 +416,50 @@ def _cached_account_id(path: Path) -> tuple[bytes | None, str | None]:
     return account_id, None
 
 
+def _fold_user(name: str) -> str:
+    """Return ``name`` in the form two spellings of one Windows user name share.
+
+    ``casefold`` would take ``ss`` for a sharp s, which is another name.
+    ``lower`` picks between the two small sigmas by the letters around a
+    capital one, so they are made one here.
+    """
+    return name.lower().replace("\u03c2", "\u03c3")
+
+
+def expand_user(path: str | Path) -> Path:
+    """Return ``path`` with a leading ``~`` or ``~user`` replaced by that user's home directory.
+
+    Every keystore path goes through here, so a mistyped ``~user`` fails the
+    same way on every platform. POSIX looks the user up and raises when there
+    is none. Windows has no such lookup: Python guesses a folder of that name
+    beside the current user's home, so ``~typo/k.json`` would name a path that
+    was never meant and a new keystore would be created there. On Windows only
+    ``~`` and the current user's own ``~name`` expand, both to the current
+    user's home. The name is compared without regard to case, as Windows
+    compares user names.
+
+    Raises:
+        RuntimeError: if the home directory cannot be determined, which on
+            Windows includes every ``~user`` naming another user.
+    """
+    path = Path(path)
+    first = path.parts[0] if path.parts and not path.anchor else ""
+    if _GUESSES_USER_HOMES and first.startswith("~"):
+        if _fold_user(first) not in ("~", "~" + _fold_user(os.environ.get("USERNAME", ""))):
+            raise RuntimeError(
+                f"Could not determine home directory of user {first[1:]!r}: "
+                f"Windows cannot look up another user's home directory, so write the path in full."
+            )
+        # ``expanduser`` compares the name with regard to case, so leave it only ``~`` to expand.
+        path = Path("~" + str(path)[len(first) :])
+    return path.expanduser()
+
+
 def _keystore_source(step: Literal["keystore=", "QUIP_KEYSTORE"], keystore: str | Path | None) -> SignerSource:
     if not keystore:
         return SignerSource(step, None, None, None)
     try:
-        path = Path(keystore).expanduser()
+        path = expand_user(keystore)
     except RuntimeError as exc:  # ``~user`` naming no user here.
         return SignerSource(step, str(keystore), None, f"cannot expand {keystore}: {exc}")
     # A missing path is created on first use; anything already there must be a usable keystore.

@@ -2,17 +2,18 @@
         preflight preflight-rs preflight-py preflight-docs \
         preflight-policy preflight-release \
         lint-rust lint-python lint-policy check-atomic-spec check-commit-messages \
-        check-release-notes \
+        check-release-notes check-changelog-filters \
         test-rust test-python check-docs-handwritten \
         check-crate-publish check-python-dists check-macos-wheels check-release \
         check-version-sites list-version-sites set-version \
         check-branch-containment check-main-direct-push \
         deps deps-miri deps-py deps-wasm \
         install-hooks \
-        lint lint-clippy lint-doc lint-deny-rs lint-deny-fixture lint-py check-uv-lock regen-uv-lock \
+        lint lint-clippy lint-doc lint-deny-rs lint-deny-fixture lint-py lint-deny-py \
+        lint-advisories-py lint-licenses-py check-uv-lock regen-uv-lock \
         fmt fmt-rs fmt-toml fmt-check fmt-check-rs fmt-check-toml fmt-py fmt-check-py \
         test test-unit-rs test-integ-rs test-doc test-miri test-py test-wasm test-substrate-fixture \
-        test-quip test-quip-sign test-quip-e2e check-xqffi-fresh check-stubs \
+        test-quip test-quip-sign test-quip-e2e check-xqffi-fresh check-stubs check-cache-keys \
         test-cuda test-qpu test-metal \
         conformance conformance-coverage \
         example-smoke \
@@ -20,7 +21,7 @@
         check-docs-generated check-docs-opcodes check-docs-examples \
         check-docs-drift check-docs-mermaid check-docs-readme check-docs-prose \
         serve-docs \
-        changelog render-changelog changelog-release
+        changelog render-changelog changelog-release release-page
 
 all: fmt lint test
 
@@ -77,6 +78,11 @@ lint-python: fmt-check-py lint-py
 # GIT_DEPTH: 0 (see verify.yml), so this line is the only CI-side change
 # it needs.
 #
+# check-changelog-filters joins beside it for the other half: it renders
+# a throwaway history through cliff.toml and checks which entries reach
+# the page and under which group, which a section count cannot see. It
+# needs only git and git-cliff, both already in verify:policy.
+#
 # check-branch-containment joins for the reason verify:policy has no
 # `rules:`: it scopes itself on the ref it is handed and exits
 # 0 on every ref it does not judge, so it needs no job of its own and
@@ -96,7 +102,8 @@ lint-python: fmt-check-py lint-py
 # contributor gets the TOML check without running the rest of the
 # policy phase.
 lint-policy: fmt-check-toml lint-deny-rs render-changelog check-atomic-spec check-commit-messages \
-             check-release-notes check-branch-containment check-main-direct-push
+             check-release-notes check-changelog-filters check-branch-containment \
+             check-main-direct-push
 
 # Wraps scripts/check-atomic-spec-mr.sh, forwarding the optional positional
 # BASE/HEAD refs the way the script expects. Both are quoted so that
@@ -325,7 +332,9 @@ preflight-rs: lint-rust lint-deny-rs lint-deny-fixture test-rust test-wasm test-
 # it needs only the plain deps-py sync test-python already performs, so
 # it leaves .venv/ as a local preflight expects to find it. Mypy runs in
 # an overlay environment `uv run --with` builds outside .venv/.
-preflight-py: fmt-check-toml check-uv-lock lint-python test-python check-stubs
+# check-cache-keys is here on the same terms: the plain sync, then a
+# `cargo build -p xqffi` that touches only target/.
+preflight-py: fmt-check-toml check-uv-lock lint-deny-py lint-python test-python check-stubs check-cache-keys
 
 preflight-docs: check-docs-generated check-docs-handwritten
 
@@ -488,6 +497,25 @@ PYYAML_VERSION := 6.0.3
 # be kept in step with it.
 MYPY_VERSION := 2.4.0
 
+# Pinned pip-audit version for lint-advisories-py. Like mypy above it is not
+# a dev-group dependency: scripts/check-python-deps.py fetches it on demand
+# through `uvx pip-audit@$(PIP_AUDIT_VERSION)`, and nothing else pins it.
+#
+# The version pins pip-audit alone, so PIP_AUDIT_EXCLUDE_NEWER also holds
+# its dependencies to releases published before that date. Move it with
+# every version bump, to a date at least 7 days back (the dependency gate's
+# minimum release age).
+PIP_AUDIT_VERSION := 2.10.1
+PIP_AUDIT_EXCLUDE_NEWER := 2026-12-09
+
+# Pinned packaging version for PYDEPS below, whose SPDX identifier table the
+# license check reads. Same by-hand-with-uv.lock upkeep as RUFF_VERSION
+# above: test-py imports the script against the packaging uv.lock pins.
+# CERTIFI_VERSION is the CA bundle its PyPI requests verify against, under
+# the same upkeep.
+PACKAGING_VERSION := 26.2
+CERTIFI_VERSION := 2026.10.19
+
 # Pinned Vale version for check-docs-prose. The single source of truth for
 # it: the `vale` fragment in .gitlab/ci/setup.yml greps this line out of the
 # Makefile to build the release URL, the same Makefile-as-source-of-truth
@@ -520,6 +548,9 @@ VALE_VERSION := 3.15.1
 # revision that CI's uv then reads as current. check-uv-lock reads the
 # lock with the PATH uv and warns when that differs from this value --
 # see its comment for why a warning rather than a gate.
+#
+# scripts/run-windows-tests.ps1 pins the checksum of this version's Windows
+# archive, so a bump here changes $UvPinnedVersion and $UvSha256 there.
 UV_VERSION := 0.11.7
 
 # Pinned maturin version for the release wheels. Every platform builds with
@@ -555,7 +586,7 @@ fmt-check-py:
 
 # -- Lints ------------------------------------------------------------------
 
-lint: lint-clippy lint-doc lint-deny-rs lint-py fmt-check
+lint: lint-clippy lint-doc lint-deny-rs lint-py lint-deny-py fmt-check
 
 # Also the opcode-table check: compiling xqvm runs build.rs, and
 # parity.rs asserts the table it generates from xqvm/opcodes.yaml against
@@ -586,6 +617,25 @@ lint-deny-fixture:
 
 lint-py:
 	uvx ruff@$(RUFF_VERSION) check xqcp xqsa xqffi xquad examples scripts
+
+# The Python counterpart of lint-deny-rs: every package uv.lock pins, all
+# extras and groups included, held to python-deny.toml's advisory and
+# license policy (QUI-2715). scripts/check-python-deps.py's header says how
+# each check decides. Both read the network (pip-audit's advisory services
+# and PyPI's metadata), and neither syncs the project, so they stay off
+# deps-py and its maturin build like lint-py above. Pinned to 3.13 for the
+# reason VERPY is: the script needs tomllib.
+PYDEPS := uv run --no-project --isolated --python 3.13 --with packaging==$(PACKAGING_VERSION) \
+	--with certifi==$(CERTIFI_VERSION) python scripts/check-python-deps.py
+
+lint-deny-py: lint-advisories-py lint-licenses-py
+
+lint-advisories-py:
+	$(PYDEPS) advisories --pip-audit-version $(PIP_AUDIT_VERSION) \
+		--pip-audit-exclude-newer $(PIP_AUDIT_EXCLUDE_NEWER)
+
+lint-licenses-py:
+	$(PYDEPS) licenses
 
 # `uv lock --check` is read-only -- it is an alias of `uv sync --locked`
 # with no environment sync at all, and fails when uv.lock is stale
@@ -659,6 +709,11 @@ test-miri: deps-miri
 # deselect them or they would run unconfigured in CI.
 # The real quip-cpu-sa binary tests (quip_cpu) are deselected too; run them on
 # their own with `-m quip_cpu` and XQSA_QUIP_CPU_SA set.
+#
+# scripts/run-windows-tests.ps1 repeats this recipe's paths and marker
+# expression, and test-quip-sign's, for Windows, which has no make.
+# scripts/tests/test_run_windows_tests.py fails when they differ, so change
+# the script in the same commit as either recipe.
 test-py: deps-py
 	uv run --no-sync pytest xqcp/tests xqsa/tests xquad/tests scripts/tests -m "not cuda and not qpu and not metal and not quip and not quip_cpu"
 
@@ -794,7 +849,8 @@ test-metal:
 # does NOT prove that list is complete. A fresh clone (every CI run) gives
 # every file a new modification time, so the sync rebuilds whatever the
 # list holds; a Rust input missing from it only bites a local checkout
-# whose sole change is that file. Same two-step shape as test-quip-sign / test-quip-e2e above
+# whose sole change is that file. check-cache-keys, below, is the check
+# that holds the list complete. Same two-step shape as test-quip-sign / test-quip-e2e above
 # and run-hardware-tests.sh: extras-bearing sync, then `--no-sync` on
 # everything after it.
 #
@@ -844,12 +900,38 @@ check-xqffi-fresh:
 #
 # `uv run --no-sync --with mypy==...` layers mypy over the synced .venv/
 # in a separate, cached environment: stubtest needs the project's xqffi
-# importable, which `uvx` (isolated from the project) cannot give it, and
-# `--no-sync` keeps uv from swapping the build deps-py just made for a
-# cached wheel. CI runs this in verify:xqffi (.gitlab/ci/verify.yml).
+# importable, which `uvx` (isolated from the project) cannot give it.
+# `--no-sync` skips the sync `uv run` would otherwise start with: deps-py
+# has just synced the editable project, and its scripts/ensure-xqffi.sh
+# step has made sure the extension is in the tree, so a second resolve
+# has nothing to do. CI runs this in verify:xqffi (.gitlab/ci/verify.yml).
 check-stubs: deps-py
 	uv run --no-sync --with mypy==$(MYPY_VERSION) python -m mypy.stubtest xqffi
 	uv run --no-sync python scripts/check-fault-docstrings.py
+
+# Asserts the `cache-keys` list in the root pyproject.toml covers every
+# workspace file the xqffi build reads (QUI-1842), which check-xqffi-fresh
+# above cannot: uv decides by modification time, and in a fresh clone
+# every listed file is new. scripts/check-cache-keys.py reads the dep-info
+# file cargo writes beside the artefact (sources, build scripts and their
+# `rerun-if-changed` inputs, `include_str!` targets), adds the manifests
+# and lockfile from `cargo metadata`, and fails naming each one that no
+# `file` key matches. Its header has the detail.
+#
+# The `cargo build` is what writes the dep-info, so the list is this
+# tree's even when the sync reused uv's cached build and maturin never
+# ran. It is the dev profile, the one the sync builds, and xqffi has no
+# features for maturin to switch, so both builds read the same files.
+# They share target/debug: after a sync this recompiles pyo3 and xqffi
+# against cargo's own pyo3 configuration, a few seconds, and nothing
+# else. deps-py is a prerequisite only for the interpreter `uv run`
+# needs; the script imports nothing outside the standard library.
+#
+# CI runs this in verify:xqffi (.gitlab/ci/verify.yml), the job that has
+# already built the extension.
+check-cache-keys: deps-py
+	cargo build --locked -p xqffi
+	uv run --no-sync python scripts/check-cache-keys.py
 
 # -- Conformance ------------------------------------------------------------
 
@@ -876,8 +958,9 @@ conformance-coverage:
 # Open a Python REPL with the xqffi extension fresh and the
 # packages (xqcp, xqsa, xquad) importable. Depends on deps-py so the
 # .so and the project's .pth file stay current;
-# `uv run --no-sync` skips the implicit sync that would otherwise
-# revert maturin's fresh extension build to a cached wheel.
+# `uv run --no-sync` skips the implicit sync, which would only resolve
+# again the editable project deps-py has just synced; its
+# scripts/ensure-xqffi.sh step has made sure the extension is in the tree.
 repl: deps-py
 	uv run --no-sync python
 
@@ -1008,6 +1091,15 @@ render-changelog:
 check-release-notes:
 	bash scripts/check-release-notes.sh
 
+# Wraps scripts/check-changelog-filters.sh, which renders a throwaway
+# repository's history through cliff.toml and asserts the entries the
+# release page lists: ticket ids stripped, internal scopes and
+# `Changelog: skip` commits left out, and every breaking change listed
+# in its group. check-release-notes counts sections, so a parser change
+# that drops or regroups an entry passes it; this catches that.
+check-changelog-filters:
+	bash scripts/check-changelog-filters.sh
+
 # Wraps scripts/check-branch-containment.sh, which asserts the two-branch
 # protocol's one invariant: dev contains the highest release tag on
 # origin/main, and every release branch contains origin/main itself
@@ -1029,10 +1121,10 @@ check-main-direct-push:
 	bash scripts/check-main-direct-push.sh
 
 # Generate the changelog / release notes for a tagged release.
-# Invoked from `release:notes` in .gitlab/ci/release.yml with
-# VERSION set to the pushed tag, STRIP=all (the GitLab Release page
-# supplies its own framing so the cliff.toml header/footer would
-# duplicate it), and OUTPUT=release-notes.md. Locally, the same target
+# Invoked through `release-page` below, which `release:notes` in
+# .gitlab/ci/release.yml runs with VERSION set to the pushed tag, with
+# STRIP=all (the GitLab Release page supplies its own framing so the
+# cliff.toml header/footer would duplicate it). Locally, the same target
 # previews a release's CHANGELOG.md before tagging:
 #   make changelog-release VERSION=v0.2.0
 # Optional flags:
@@ -1156,3 +1248,42 @@ changelog-release:
 		--output "$${OUTPUT:-CHANGELOG.md}"; \
 	if [ -n "$${STRIP}" ]; then set -- "$$@" --strip "$${STRIP}"; fi; \
 	git-cliff "$$@"
+
+# Build a release's GitLab Release page and print it to stdout: the
+# summary, the packages and install line, the documentation link, the
+# changelog-release render folded into <details>, and the diff link
+# (scripts/release-page.py). `release:notes` publishes its output on a
+# release tag, where the summary is the tag's message. Before the tag
+# exists, preview the page from the release MR's summary saved to a file:
+#   make release-page VERSION=vX.Y.Z SUMMARY=summary.md
+# The file goes through scripts/release-summary.sh first, between the two
+# markers, so the preview shows what release:auto-tag would freeze into
+# the tag: comments dropped, and the placeholder for an empty summary or
+# one that names a ticket id. Without SUMMARY on an untagged VERSION it
+# fails, rather than guess.
+#
+# VERSION and SUMMARY reach the shell through the environment, for the
+# reason changelog-release's comment gives. The changelog is rendered to
+# target/release-notes.md and the summary to target/release-summary.md,
+# both gitignored and overwritten on every run.
+release-page: export VERSION := $(VERSION)
+release-page: export SUMMARY := $(SUMMARY)
+release-page:
+	@set -eu; \
+	if [ -z "$${VERSION}" ]; then \
+		echo "error: VERSION is required (e.g. make release-page VERSION=v0.7.0)" >&2; \
+		exit 2; \
+	fi; \
+	mkdir -p target; \
+	$(MAKE) -s --no-print-directory changelog-release STRIP=all OUTPUT=target/release-notes.md; \
+	set -- "$${VERSION}" target/release-notes.md; \
+	if [ -n "$${SUMMARY}" ]; then \
+		if [ ! -f "$${SUMMARY}" ]; then \
+			echo "error: SUMMARY=$${SUMMARY} is not a file" >&2; \
+			exit 2; \
+		fi; \
+		{ echo '<!-- release-notes:start -->'; cat "$${SUMMARY}"; echo; echo '<!-- release-notes:end -->'; } \
+			| bash scripts/release-summary.sh > target/release-summary.md; \
+		set -- "$$@" --summary target/release-summary.md; \
+	fi; \
+	$(VERPY) scripts/release-page.py "$$@"
