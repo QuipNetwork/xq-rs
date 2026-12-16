@@ -391,6 +391,7 @@ def test_new_manifest_must_be_declared_or_excluded(tree: Path) -> None:
     [
         (".cargo", "registry/src/index.crates.io-1949cf8c6b5b557f/serde-1.0.228/Cargo.toml"),
         (".uv-cache", "sdists-v9/pypi/some-dist/1.2.3/src/pyproject.toml"),
+        (".windows-tools", "tmp/pytest-of-runner/pytest-0/test_case0/Cargo.toml"),
         (".orca", "worktrees/xquad/qui-1146/Cargo.toml"),
         (".claude", "worktrees/qui-1146/Cargo.toml"),
     ],
@@ -399,9 +400,10 @@ def test_in_tree_dependency_caches_are_not_swept(tree: Path, cache_dir: str, man
     """CI and the worktree tools both put foreign manifests inside the tree.
 
     CARGO_HOME and UV_CACHE_DIR point under ${CI_PROJECT_DIR} so the caches
-    survive as job artefacts, and per-ticket worktrees land under .orca/ or
+    survive as job artefacts, the Windows test script keeps its tools and
+    pytest's temporary trees in .windows-tools/, and per-ticket worktrees land under .orca/ or
     .claude/ depending on which tool cut them -- each a full checkout, and so
-    a second copy of every declared site. All four are absent from a clean
+    a second copy of every declared site. All of them are absent from a clean
     clone, so the sweep passes locally in a bare checkout and fails in exactly
     the environments that run this guard until they are pruned.
     """
