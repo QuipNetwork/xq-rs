@@ -22,7 +22,9 @@
 # the policy. It covers every package uv.lock pins -- all extras and all
 # dependency groups, every platform -- because the lock is what CI, the
 # hardware jobs and a contributor's `make deps-py` install from. The root
-# project itself is skipped: it is ours, under AGPL-3.0-or-later.
+# project itself is skipped: it is ours, under AGPL-3.0-or-later. Any
+# other local source, editable or not, is a third-party package that is
+# not from PyPI, and fails the checks as one.
 #
 # advisories
 # ----------
@@ -57,7 +59,8 @@
 # they mean "either" or "both". The resolved expression must be satisfied
 # by [licenses].allow plus the package's own [licenses].exceptions entry:
 # an OR needs one side allowed, an AND needs every side. A clarify or
-# exception entry naming a package the lock does not contain fails.
+# exception entry naming a package the lock does not contain fails, and
+# so does a second entry for the same package.
 #
 # Both checks need the network (PyPI, and the advisory services pip-audit
 # queries), like `cargo deny check`. A new advisory can turn the check
@@ -247,6 +250,15 @@ def _entries(table: Mapping[str, Any], key: str, required: Sequence[str], where:
     return entries
 
 
+def _entry_package(entry: Mapping[str, Any], seen: Iterable[str], where: str) -> str:
+    """The entry's normalised package name, rejected when an earlier entry has it."""
+
+    name = normalize(entry["package"])
+    if name in seen:
+        raise SetupError(f"{where} has two entries for {name}; merge them into one")
+    return name
+
+
 def _license_list(value: Any, where: str) -> frozenset[str]:
     if not isinstance(value, list) or not value:
         raise SetupError(f"{where} must be a non-empty list")
@@ -285,16 +297,18 @@ def load_policy(path: Path) -> Policy:
 
     clarify: dict[str, Clarify] = {}
     for entry in _entries(licenses, "clarify", ("package", "version", "expression"), "licenses"):
+        name = _entry_package(entry, clarify, "licenses.clarify")
         try:
             parse_spdx(entry["expression"])
         except ValueError as error:
             raise SetupError(f"licenses.clarify for {entry['package']}: {error}") from error
-        clarify[normalize(entry["package"])] = Clarify(version=entry["version"], expression=entry["expression"])
+        clarify[name] = Clarify(version=entry["version"], expression=entry["expression"])
 
     exceptions: dict[str, frozenset[str]] = {}
     for entry in _entries(licenses, "exceptions", ("package",), "licenses"):
+        name = _entry_package(entry, exceptions, "licenses.exceptions")
         where = f"licenses.exceptions allow for {entry['package']}"
-        exceptions[normalize(entry["package"])] = _license_list(entry.get("allow"), where)
+        exceptions[name] = _license_list(entry.get("allow"), where)
 
     return Policy(ignores=ignores, allow=allow, clarify=clarify, exceptions=exceptions)
 
@@ -310,7 +324,7 @@ class Package:
 
 
 def read_lock(path: Path) -> list[Package]:
-    """Every third-party package uv.lock pins, the workspace's own skipped."""
+    """Every third-party package uv.lock pins, the root project skipped."""
 
     try:
         document = tomllib.loads(path.read_text(encoding="utf-8"))
@@ -320,7 +334,8 @@ def read_lock(path: Path) -> list[Package]:
     packages = []
     for entry in document.get("package", []):
         source = entry.get("source", {})
-        if "editable" in source or "virtual" in source:
+        # The root project is the one whose path is the lock's own directory.
+        if "." in (source.get("editable"), source.get("virtual")):
             continue
         registry = source.get("registry", "")
         packages.append(

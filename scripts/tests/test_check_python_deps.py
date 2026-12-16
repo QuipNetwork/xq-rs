@@ -413,6 +413,18 @@ def test_persistent_network_failure_is_a_setup_error(monkeypatch: pytest.MonkeyP
             '[licenses]\nallow = [ "MIT" ]\nexceptions = [ { package = "p", allow = "Zlib", reason = "r" } ]',
             "allow for p must be a non-empty list",
         ),
+        (
+            '[licenses]\nallow = [ "MIT" ]\n'
+            'clarify = [ { package = "a-b", version = "1", expression = "MIT", reason = "r" },\n'
+            '            { package = "A_b", version = "2", expression = "MIT", reason = "r" } ]',
+            "licenses.clarify has two entries for a-b",
+        ),
+        (
+            '[licenses]\nallow = [ "MIT" ]\n'
+            'exceptions = [ { package = "p", allow = [ "Zlib" ], reason = "r" },\n'
+            '               { package = "p", allow = [ "ISC" ], reason = "r" } ]',
+            "licenses.exceptions has two entries for p",
+        ),
     ],
 )
 def test_malformed_policy_is_rejected(tmp_path: Path, text: str, message: str) -> None:
@@ -424,6 +436,18 @@ def test_read_lock_skips_the_workspace_project(tmp_path: Path) -> None:
     packages = gate.read_lock(write(tmp_path, "uv.lock", LOCK))
     assert [p.name for p in packages] == ["plain", "vague", "vendor"]
     assert all(p.from_pypi for p in packages)
+
+
+@pytest.mark.parametrize("kind", ["editable", "virtual", "directory"])
+def test_read_lock_keeps_other_local_sources(tmp_path: Path, kind: str) -> None:
+    local = f'\n[[package]]\nname = "local"\nversion = "1.0"\nsource = {{ {kind} = "vendor/local" }}\n'
+    packages = gate.read_lock(write(tmp_path, "uv.lock", LOCK + local))
+    assert [p.name for p in packages if not p.from_pypi] == ["local"]
+
+
+def test_read_lock_skips_a_virtual_root(tmp_path: Path) -> None:
+    packages = gate.read_lock(write(tmp_path, "uv.lock", LOCK.replace("editable", "virtual")))
+    assert [p.name for p in packages] == ["plain", "vague", "vendor"]
 
 
 def test_committed_policy_loads() -> None:

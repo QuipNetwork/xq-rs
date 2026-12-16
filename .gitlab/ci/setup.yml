@@ -387,8 +387,9 @@
 # lint-deny-py) cache those tools' isolated venvs; docs:generated's `uv
 # run --no-project --isolated --with pyyaml==...` (the Makefile's DOCSGEN
 # -- `--isolated` only isolates the venv from project/workspace
-# discovery, it does not bypass the package cache) caches PyYAML instead. Making either one `policy: pull` would mean
-# that package is never cached at all, not just cached less often.
+# discovery, it does not bypass the package cache) caches PyYAML
+# instead. Making either one `policy: pull` would mean that package is
+# never cached at all, not just cached less often.
 .python-tools:
     before_script:
         - !reference [.fragments, uv]
