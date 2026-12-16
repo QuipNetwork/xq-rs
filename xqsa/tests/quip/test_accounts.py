@@ -112,12 +112,31 @@ class TestExpandUser:
             expand_user(Path("~root"))
         assert expand_user("~/k.json") == guessable_home / "k.json"
 
-    def test_windows_guard_ignores_the_case_of_the_users_own_name(self, guessable_home, monkeypatch) -> None:
+    @pytest.mark.parametrize("first", ["~alice", "~ALICE", "~Alice"])
+    def test_windows_expands_the_users_own_name_whatever_its_case(self, quip_home, monkeypatch, first) -> None:
+        # The profile folder is not named after the user, as with ``C:\Users\Alice.DOMAIN``.
+        home, _ = quip_home
         monkeypatch.setattr(accounts, "_GUESSES_USER_HOMES", True)
-        try:
-            expand_user(f"~{guessable_home.name.upper()}/k.json")
-        except RuntimeError as exc:  # POSIX goes on to look the name up in the user database, which has none.
-            assert "Windows cannot look up" not in str(exc)
+        monkeypatch.setenv("USERNAME", "alice")
+        assert expand_user(f"{first}/sub/k.json") == home / "sub" / "k.json"
+        assert expand_user(first) == home
+
+    @pytest.mark.parametrize("swap", [False, True], ids=["upper-user", "lower-user"])
+    def test_windows_takes_both_small_sigmas_for_the_capital_one(self, quip_home, monkeypatch, swap) -> None:
+        home, _ = quip_home
+        # MARIOS.K in Greek: ``lower`` gives the capital sigma before the dot the other small form.
+        upper = "\u039c\u0391\u03a1\u0399\u039f\u03a3.\u039a"
+        lower = "\u03bc\u03b1\u03c1\u03b9\u03bf\u03c2.\u03ba"
+        user, typed = (lower, upper) if swap else (upper, lower)
+        monkeypatch.setattr(accounts, "_GUESSES_USER_HOMES", True)
+        monkeypatch.setenv("USERNAME", user)
+        assert expand_user(f"~{typed}/k.json") == home / "k.json"
+
+    def test_windows_does_not_take_sharp_s_for_ss(self, quip_home, monkeypatch) -> None:
+        monkeypatch.setattr(accounts, "_GUESSES_USER_HOMES", True)
+        monkeypatch.setenv("USERNAME", "strau\u00df")
+        with pytest.raises(RuntimeError, match="home directory of user 'strauss'"):
+            expand_user("~strauss/k.json")
 
     @pytest.mark.skipif(os.name != "nt", reason="POSIX looks ~name up in the user database, not in USERNAME")
     @pytest.mark.parametrize("spell", [str, str.upper], ids=["as-named", "other-case"])
