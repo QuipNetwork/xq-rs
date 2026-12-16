@@ -73,37 +73,62 @@ allow = [
 # check fails, so re-read the LICENSE with every bump.
 clarify = [
     { package = "colorama", version = "0.4.6", expression = "BSD-3-Clause", reason = "metadata: 'BSD License' classifier only; LICENSE.txt is BSD-3-Clause" },
-    { package = "cupy-cuda12x", version = "14.1.1", expression = "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0", reason = "metadata: MIT only; the wheel also ships the CCCL (Thrust, CUB, libcu++), DLPack and Jitify headers, each with its LICENSE" },
-    { package = "dwave-optimization", version = "0.7.1", expression = "Apache-2.0 AND BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later", reason = "metadata: Apache-2.0 only; the wheel bundles the same OpenBLAS, libgfortran and libquadmath files as numpy 2.4.6, whose LICENSE.txt gives their licenses" },
+    { package = "cupy-cuda12x", version = "14.1.1", expression = "MIT AND Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-3-Clause AND BSD-2-Clause AND BSL-1.0 AND LicenseRef-NVIDIA-Proprietary", reason = "metadata: MIT only; the wheel also ships the CCCL (Thrust, CUB, libcu++), DLPack and Jitify headers, each with its LICENSE, and links in libcufilt from the CUDA Toolkit, which no LICENSE file mentions" },
+    { package = "dimod", version = "0.12.21", expression = "Apache-2.0 AND MIT AND BSD-3-Clause AND LicenseRef-Microsoft-VC-Redist", reason = "metadata: 'Apache 2.0' only; the bundled filereaderlp is MIT, traversal.py is partly NetworkX under BSD-3-Clause, and the Windows wheels ship msvcp140.dll" },
+    { package = "dwave-optimization", version = "0.7.1", expression = "Apache-2.0 AND MIT AND BSD-3-Clause AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later AND LicenseRef-Microsoft-VC-Redist", reason = "metadata: Apache-2.0 only; type_list.hpp is partly cpp-typelist under MIT, the wheels bundle the same OpenBLAS, libgfortran and libquadmath files as numpy 2.4.6, whose LICENSE.txt gives their licenses, and the Windows ones ship msvcp140.dll" },
+    { package = "dwave-preprocessing", version = "0.6.11", expression = "Apache-2.0 AND MIT AND BSL-1.0 AND LicenseRef-Microsoft-VC-Redist", reason = "metadata: 'Apache 2.0' only; push_relabel.hpp carries Boost and MIT notices, the bundled spdlog is MIT, and the Windows wheels ship msvcp140.dll" },
+    { package = "dwave-samplers", version = "1.7.0", expression = "Apache-2.0 AND LicenseRef-Microsoft-VC-Redist", reason = "metadata: 'Apache 2.0' only; the Windows wheels ship msvcp140.dll" },
     { package = "homebase", version = "1.0.1", expression = "Apache-2.0", reason = "metadata: free text 'Apache 2.0', no classifier; LICENSE is Apache-2.0" },
     { package = "minorminer", version = "0.2.21", expression = "Apache-2.0 AND MIT AND CC0-1.0", reason = "metadata: no license field or classifier; LICENSE is Apache-2.0, the bundled glasgow-subgraph-solver and rpack are MIT, portable-snippets is CC0-1.0" },
-    { package = "numpy", version = "2.4.6", expression = "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later", reason = "metadata: states numpy's own sources only; the wheel's LICENSE.txt adds the bundled OpenBLAS, LAPACK, GCC runtime and libquadmath" },
+    { package = "numpy", version = "2.4.6", expression = "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later AND LicenseRef-Microsoft-VC-Redist", reason = "metadata: states numpy's own sources only; the wheel's LICENSE.txt adds the bundled OpenBLAS, LAPACK, GCC runtime and libquadmath, and the Windows wheels ship msvcp140.dll, which it does not mention" },
     { package = "pycryptodome", version = "3.23.0", expression = "BSD-2-Clause AND Unlicense", reason = "metadata: 'BSD, Public Domain'; LICENSE.rst splits the code between BSD-2-Clause and the Unlicense text" },
     { package = "pysocks", version = "1.7.1", expression = "BSD-3-Clause", reason = "metadata: free text 'BSD', no classifier; LICENSE is BSD-3-Clause" },
     { package = "python-dateutil", version = "2.9.0.post0", expression = "Apache-2.0 AND BSD-3-Clause", reason = "metadata: 'Dual License'; LICENSE puts contributions since 2017-12-01 under Apache-2.0 and older code under BSD-3-Clause" },
-    { package = "scipy", version = "1.17.1", expression = "BSD-3-Clause AND BSD-2-Clause AND MIT AND Apache-2.0 WITH LLVM-exception AND BSL-1.0 AND Qhull AND BSD-3-Clause-LBNL AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later", reason = "metadata: the full license text plus a 'BSD License' classifier; LICENSE.txt is BSD-3-Clause, LICENSES_bundled.txt and the wheel's LICENSE.txt list the rest" },
+    { package = "scipy", version = "1.17.1", expression = "BSD-3-Clause AND BSD-2-Clause AND MIT AND Apache-2.0 WITH LLVM-exception AND BSL-1.0 AND Qhull AND BSD-3-Clause-LBNL AND BSD-3-Clause-Open-MPI AND GPL-3.0-or-later WITH GCC-exception-3.1 AND LGPL-2.1-or-later AND LicenseRef-Microsoft-VC-Redist", reason = "metadata: the full license text plus a 'BSD License' classifier; LICENSE.txt is BSD-3-Clause, LICENSES_bundled.txt and the wheel's LICENSE.txt list the rest, except the msvcp140.dll in the Windows ARM64 wheels" },
     { package = "smoldot-light", version = "0.1.0", expression = "Apache-2.0 AND GPL-3.0-or-later WITH Classpath-exception-2.0", reason = "metadata: no license field or classifier; LICENSE is Apache-2.0, and the extension statically links the smoldot-light crate 0.19, GPL-3.0-or-later WITH Classpath-exception-2.0" },
 ]
 
 # A package allowed a license outside the list above. Keep each one to the
 # narrowest package and license it needs.
 exceptions = [
+    # LicenseRef-Microsoft-VC-Redist stands for msvcp140.dll, the Visual C++
+    # runtime that six packages below ship in their Windows wheels under
+    # Microsoft's redistribution terms. SPDX has no identifier for it.
+    # Users install those wheels from PyPI themselves; xquad's own wheel
+    # contains none of it.
+    #
     # OpenBLAS (with LAPACK inside), libgfortran and libquadmath, bundled
     # in the wheels. Each is compatible with AGPL-3.0-or-later.
     { package = "numpy", allow = [
         "BSD-3-Clause-Open-MPI",
         "GPL-3.0-or-later WITH GCC-exception-3.1",
         "LGPL-2.1-or-later",
-    ], reason = "components bundled in numpy's wheels; AGPL-compatible, not redistributed by xquad" },
+        "LicenseRef-Microsoft-VC-Redist",
+    ], reason = "components bundled in numpy's wheels; not redistributed by xquad" },
     { package = "dwave-optimization", allow = [
         "BSD-3-Clause-Open-MPI",
         "GPL-3.0-or-later WITH GCC-exception-3.1",
         "LGPL-2.1-or-later",
-    ], reason = "the same bundled components as numpy; AGPL-compatible, not redistributed by xquad" },
-    # Parts of Thrust, shipped as headers, derive from Boost.
+        "LicenseRef-Microsoft-VC-Redist",
+    ], reason = "the same bundled components as numpy; not redistributed by xquad" },
+    { package = "dimod", allow = [
+        "LicenseRef-Microsoft-VC-Redist",
+    ], reason = "Visual C++ runtime in the Windows wheels; not redistributed by xquad" },
+    { package = "dwave-samplers", allow = [
+        "LicenseRef-Microsoft-VC-Redist",
+    ], reason = "Visual C++ runtime in the Windows wheels; not redistributed by xquad" },
+    # push_relabel.hpp is partly from the Boost Graph Library.
+    { package = "dwave-preprocessing", allow = [
+        "BSL-1.0",
+        "LicenseRef-Microsoft-VC-Redist",
+    ], reason = "Boost-derived header, and the Visual C++ runtime in the Windows wheels; not redistributed by xquad" },
+    # Parts of Thrust, shipped as headers, derive from Boost. libcufilt is
+    # the CUDA Toolkit's demangler, linked into the function extension on
+    # Linux and cupy_cufilt.dll on Windows, under NVIDIA's EULA.
     { package = "cupy-cuda12x", allow = [
         "BSL-1.0",
-    ], reason = "headers bundled in cupy's wheels; AGPL-compatible, cuda extra only, not redistributed by xquad" },
+        "LicenseRef-NVIDIA-Proprietary",
+    ], reason = "components bundled in cupy's wheels; cuda extra only, installed by the user, not redistributed by xquad" },
     # The compiled libraries scipy's wheels bundle: the GCC runtime
     # (libgfortran), libquadmath, LAPACK inside OpenBLAS, and the Boost,
     # Qhull and xsf sources. Each is compatible with AGPL-3.0-or-later.
@@ -114,7 +139,8 @@ exceptions = [
         "BSD-3-Clause-Open-MPI",
         "GPL-3.0-or-later WITH GCC-exception-3.1",
         "LGPL-2.1-or-later",
-    ], reason = "components bundled in scipy's wheels; AGPL-compatible, not redistributed by xquad" },
+        "LicenseRef-Microsoft-VC-Redist",
+    ], reason = "components bundled in scipy's wheels; not redistributed by xquad" },
     # The Rust crate the extension links statically. GPL-3.0-or-later is
     # compatible with AGPL-3.0-or-later (section 13 of both), and the
     # Classpath exception only adds permissions.
