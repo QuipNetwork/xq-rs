@@ -35,6 +35,11 @@ by default and read `.xqasm` assembly instead when `--text` is passed.
 | `1` | The command ran and failed: an unreadable file, an assembly or decode error, a checker violation, or a VM fault. |
 | `2` | A usage error: an unknown option, a missing argument, or two options that cannot be combined. |
 
+An `xquad vm` command stopped by Ctrl-C reports none of these. It ends as an
+interrupted process does: by SIGINT on Unix, and with status `0xC000013A`
+(`STATUS_CONTROL_C_EXIT`) on Windows, which `cmd` and PowerShell report as
+`-1073741510`.
+
 Errors are one line on stderr, prefixed `Error:` and naming the stage
 that failed:
 
