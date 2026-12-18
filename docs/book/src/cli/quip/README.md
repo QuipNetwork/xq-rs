@@ -67,11 +67,10 @@ option of the group, so it goes before the command:
 `xquad quip --network aglais --json account show`. Errors go to stderr
 prefixed `Error:`, in both modes. The no-account error carries the
 `account list` guidance under it, and a usage error prints a `Usage:`
-line above it; the per-order lines of `reclaim --all` and the
-missing-extra hint have no prefix.
+line above it; the per-order lines of `reclaim --all` have no prefix.
 
 | Exit code | Meaning |
 |-----------|---------|
 | `0` | Success. |
-| `1` | The command failed: a chain or account error, the missing extra, no account set up, or a `reclaim --all` in which some order was not reclaimed. |
+| `1` | The command failed: a chain or account error, no account set up, or a `reclaim --all` in which some order was not reclaimed. |
 | `2` | A usage error, such as an unknown flag or `--network` with `--url`. |

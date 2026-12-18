@@ -8,7 +8,7 @@
 # All five jobs need nothing but the optional `dependency-gate` and start
 # at t=0 alongside every `verify:*` job -- verify and test are peers, not
 # a chain. See setup.yml's "Dependency gating" section for the full
-# topology and why hardware:* waits on ten of the eleven: every one but
+# topology and why hardware:* waits on nine of the ten: every one but
 # `test:windows`.
 #
 # Two of the five run on every pipeline. `test:wasm`, `test:substrate`
@@ -332,11 +332,10 @@ test:substrate:
         - make -k test-substrate-fixture
 
 # The non-hardware Python suite on native Windows (QUI-2641): what
-# `make test-py` runs, through
-# scripts/run-windows-tests.ps1, because Windows has no `make`. The same
-# script is the entry point on a contributor's Windows machine. It is the
-# job behind the statement in the README and the book that native Windows
-# is tested in CI.
+# `make test-py` runs, through scripts/run-windows-tests.ps1, because
+# Windows has no `make`. The same script is the entry point on a
+# contributor's Windows machine. It is the job behind the statement in
+# the README and the book that native Windows is tested in CI.
 #
 # `hopper` is ONE machine, not a pool: the group's only Windows runner,
 # shared with other projects. Three decisions follow from that.

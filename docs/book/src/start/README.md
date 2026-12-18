@@ -33,10 +33,10 @@ not on `PATH`; `python -m xquad` runs the same command without it.
 
 ## Platforms
 
-XQuad needs Python 3.13 or later. Two packages in the base install are
-native extensions built from Rust: `xquad` itself, for the `xqffi`
-bindings, and `quip-signer`, which signs Quip Network transactions.
-Where both have a prebuilt wheel, the install needs no Rust:
+XQuad needs Python 3.13 or later. Two of its own packages are native
+extensions built from Rust: `xquad` itself, for the `xqffi` bindings, and
+`quip-signer`, which signs Quip Network transactions. On Python 3.13,
+where both have a prebuilt wheel, the install needs no Rust:
 
 | Platform | `xquad` wheel | `quip-signer` wheel | Notes |
 |---|---|---|---|
@@ -46,6 +46,11 @@ Where both have a prebuilt wheel, the install needs no Rust:
 | macOS, Intel | yes, macOS 10.13 or later | yes, macOS 10.12 or later | |
 | Windows, under WSL2 | the Linux wheel | the Linux wheel | Recommended on Windows. |
 | Windows, native | none, builds from source | none, builds from source | Needs Rust 1.85 or later and the MSVC Build Tools; tested in CI. |
+
+On Python 3.14, two Rust dependencies of `substrate-interface`,
+`py-bip39-bindings` and `py-ed25519-zebra-bindings`, have no prebuilt
+wheel yet outside Linux x86_64, so the install builds them from source
+and needs Rust on macOS and Linux aarch64 as well.
 
 On native Windows, `pip install xquad` builds both packages from their
 source distributions. The build needs a [Rust toolchain](https://rustup.rs/)

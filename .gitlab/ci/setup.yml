@@ -539,10 +539,10 @@
 # The five phases are a deliberate gating topology, not five stages that
 # merely happen to run one after another:
 #
-#   verify:*, test:*  -- all eleven jobs carry `needs: []` and start at
+#   verify:*, test:*  -- all ten jobs carry `needs: []` and start at
 #                         t=0. verify and test are peers, not a chain --
 #                         test does NOT wait for verify to pass first.
-#                         Seven of the eleven are created on every
+#                         Six of the ten are created on every
 #                         pipeline; test:wasm, test:substrate,
 #                         test:windows and verify:substrate-deny are
 #                         path-gated and may be absent -- see test.yml's

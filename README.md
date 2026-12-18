@@ -49,7 +49,7 @@ uv tool install xquad
 
 On macOS, a user install (`pip install --user`, or pip falling back to one) puts the `xquad` command in `~/Library/Python/3.x/bin`, which is not on `PATH`; `python -m xquad` runs the same command without it.
 
-`xquad` is the only distribution: one install carries the full pipeline, the `xquad` command, and the `xqffi`, `xqcp` and `xqsa` packages (FFI bindings, DSL, solvers), which import under their own names. Up to 0.5 those three were separate PyPI distributions; from 0.6 they ship only inside `xquad`. Prebuilt wheels (CPython >= 3.13) cover Linux and macOS. Native Windows is tested in CI and builds from source; WSL2, which takes the Linux wheels, is recommended. [Platforms](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/start/README.md#platforms) in the book lists the wheels for each platform and what a source build needs.
+`xquad` is the only distribution: one install carries the full pipeline, the `xquad` command, and the `xqffi`, `xqcp` and `xqsa` packages (FFI bindings, DSL, solvers), which import under their own names. Up to 0.5 those three were separate PyPI distributions; from 0.6 they ship only inside `xquad`. On Python 3.13, prebuilt wheels cover Linux and macOS; on 3.14, two of substrate-interface's dependencies still build from source outside Linux x86_64. Native Windows is tested in CI and builds from source; WSL2, which takes the Linux wheels, is recommended. [Platforms](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/start/README.md#platforms) in the book lists the wheels for each platform and what a source build needs.
 
 ### GPU/QPU support
 
