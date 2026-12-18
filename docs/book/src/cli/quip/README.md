@@ -19,19 +19,11 @@ itself. Submit orders from Python, then follow them from the shell.
 
 ## Installation
 
-The group needs the `quip` extra, which brings in the chain client and
-the signing extension:
+The base install carries the group, with the chain client and the
+signing extension it needs:
 
 ```sh
-pip install 'xquad[quip]'
-```
-
-Without it, every `xquad quip` command, and `--help` below the group
-level, prints this on stderr and exits 1, while `xquad quip --help`,
-`xquad --help` and `xquad vm` keep working:
-
-```text
-`xquad quip` needs the Quip extra: `pip install 'xquad[quip]'`
+pip install xquad
 ```
 
 ## Global options

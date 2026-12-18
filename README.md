@@ -41,27 +41,25 @@ pip install xquad
 uv add xquad
 ```
 
-For the `xquad` command alone, outside any project, install it as a `uv` tool, with the `quip` extra for the `xquad quip` commands:
+For the `xquad` command alone, outside any project, install it as a `uv` tool:
 
 ```sh
-uv tool install xquad            # the xquad command
-uv tool install 'xquad[quip]'    # with the xquad quip commands
+uv tool install xquad
 ```
 
 On macOS, a user install (`pip install --user`, or pip falling back to one) puts the `xquad` command in `~/Library/Python/3.x/bin`, which is not on `PATH`; `python -m xquad` runs the same command without it.
 
-`xquad` is the only distribution: one install carries the full pipeline, the `xquad` command, and the `xqffi`, `xqcp` and `xqsa` packages (FFI bindings, DSL, solvers), which import under their own names. Up to 0.5 those three were separate PyPI distributions; from 0.6 they ship only inside `xquad`. Prebuilt wheels (CPython >= 3.13) are available for Linux x86_64 and aarch64 (glibc >= 2.27), macOS on Apple Silicon (macOS >= 11) and macOS on Intel (macOS >= 10.13). There are no Windows wheels. Native Windows is tested in CI and installs from the source distribution, which builds the Rust extensions with a local [Rust toolchain](https://rustup.rs/) (>= 1.85); WSL2, which takes the Linux wheels, is recommended.
+`xquad` is the only distribution: one install carries the full pipeline, the `xquad` command, and the `xqffi`, `xqcp` and `xqsa` packages (FFI bindings, DSL, solvers), which import under their own names. Up to 0.5 those three were separate PyPI distributions; from 0.6 they ship only inside `xquad`. Prebuilt wheels (CPython >= 3.13) cover Linux and macOS. Native Windows is tested in CI and builds from source; WSL2, which takes the Linux wheels, is recommended. [Platforms](https://gitlab.com/quip.network/xquad/-/blob/main/docs/book/src/start/README.md#platforms) in the book lists the wheels for each platform and what a source build needs.
 
 ### GPU/QPU support
 
-The base install includes CPU simulated annealing only. To use GPU or quantum hardware solvers, install the corresponding extra:
+The base install includes CPU simulated annealing and the Quip Network solver, which needs `QUIP_RPC_URL` and a configured signer. To use GPU or quantum hardware solvers, install the corresponding extra:
 
 | Solver | Install | Prerequisite |
 |--------|---------|-------------|
 | NVIDIA CUDA GPU (`cuda`) | `pip install 'xquad[cuda]'` | CUDA 12.x driver + NVIDIA GPU |
 | Apple Metal GPU (`metal`) | `pip install 'xquad[metal]'` | Apple Silicon Mac with a Metal device |
 | D-Wave Advantage QPU (`dwave`) | `pip install 'xquad[dwave]'` | D-Wave Leap account + API token |
-| Quip Network solver (`quip`) | `pip install 'xquad[quip]'` | `QUIP_RPC_URL` + a configured signer |
 
 Extras are composable: `pip install 'xquad[cuda,dwave]'`. See [`xqsa/README.md`](https://gitlab.com/quip.network/xquad/-/blob/main/xqsa/README.md#install) for driver prerequisites and per-solver quick-starts.
 

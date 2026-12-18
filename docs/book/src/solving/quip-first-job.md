@@ -12,17 +12,13 @@ order surface; this page is the walkthrough.
 ## Install
 
 ```sh
-pip install "xquad[quip]"
+pip install xquad
 ```
 
-The extra pulls in the chain client and `quip-signer`, the native
-extension that signs extrinsics. `quip-signer` ships a prebuilt wheel on
-Linux and builds from source with a local Rust toolchain on macOS and
-Windows.
-
-There are no Windows wheels. Native Windows is tested in CI and installs
-from the source distribution, which builds the Rust extensions with a
-local Rust toolchain; WSL2, which takes the Linux wheels, is recommended.
+The base install carries the chain client and `quip-signer`, the native
+extension that signs extrinsics. [Platforms](../start/#platforms) lists
+where both install from prebuilt wheels and what native Windows needs to
+build them from source.
 
 ## Set Up an Account
 

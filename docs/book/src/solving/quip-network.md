@@ -16,26 +16,22 @@ cannot promise.
 
 ## Installation and Configuration
 
-Requires the `[quip]` extra:
+`SolverQuip` ships in the base install:
 
 ```sh
-pip install "xquad[quip]"
+pip install xquad
 ```
 
-The extra brings in `substrate-interface` (the chain RPC client),
+The base install brings in `substrate-interface` (the chain RPC client),
 `websocket-client` (its transport), `certifi` (the CA
 bundle `wss://` falls back to on a macOS Python with none), and
 `quip-signer`, a
 native extension providing the chain's hybrid signature scheme
 (sr25519 plus FN-DSA-512), which `substrate-interface` alone cannot
-produce. `quip-signer` resolves a prebuilt wheel on Linux and builds
-from source with a local Rust toolchain on macOS and Windows. There
-are no Windows wheels: native Windows is tested in CI and installs from
-the source distribution, which builds the Rust extensions with a local
-Rust toolchain; WSL2, which takes the Linux wheels, is recommended. Both
-guards are lazy: `import xqsa` and every other solver in this chapter
-work without the extra installed; only constructing `SolverQuip` needs
-it.
+produce. [Platforms](../start/#platforms) lists the platforms with a
+prebuilt `quip-signer` wheel and what a source build needs elsewhere.
+They are imported lazily: `import xqsa` and every other solver in this
+chapter do not load them; constructing `SolverQuip` does.
 
 Both the chain RPC connection over `wss://` and the faucet request
 verify the certificate chain, host name and validity dates, and by

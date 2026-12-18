@@ -30,21 +30,21 @@ lists `make test-quip` as an Optional Check for any change to SolverQuip.
 
 ## The make targets
 
-The three quip targets live in the [`Makefile`](../Makefile):
+The quip targets live in the [`Makefile`](../Makefile):
 
 | Target | Runs | Needs a chain? |
 | --- | --- | --- |
-| `make test-quip-sign` | signing tests ([`test_signing.py`](../xqsa/tests/quip/test_signing.py)) -- pure-Python SCALE / keystore / extrinsic | no |
+| `make test-py` | the whole Python suite, including the signing tests ([`test_signing.py`](../xqsa/tests/quip/test_signing.py)) -- pure-Python SCALE / keystore / extrinsic | no |
 | `make test-quip-e2e` | live suite ([`test_live.py`](../xqsa/tests/quip/test_live.py)) against a chain | yes |
-| `make test-quip` | both of the above (the MR-template Optional Check) | yes (for the e2e leaf) |
+| `make test-quip` | the signing tests, then the live suite (the MR-template Optional Check) | yes (for the e2e leaf) |
 
-`make test-quip-sign` is also what the CI `test:quip` job runs; it needs no
-chain and always executes. `make test-quip-e2e` hard-errors when `QUIP_RPC_URL`
-is unset (rather than reporting a hollow all-skipped pass), so the aggregate
-`make test-quip` requires the devnet env vars below for its e2e leaf. All three
-install the `[quip]` extra themselves: `uv sync --extra quip`, which also
-rebuilds `xqffi` when its Rust sources changed, then pytest through
-`uv run --no-sync`.
+The signing tests carry no marker, so `make test-py` and the CI `test:python`
+job run them; they need no chain. The live suite carries the `quip` marker,
+which `make test-py` deselects. `make test-quip-e2e` hard-errors when
+`QUIP_RPC_URL` is unset (rather than reporting a hollow all-skipped pass), so
+the aggregate `make test-quip` requires the devnet env vars below for its e2e
+leaf. Both run `uv sync`, which also rebuilds `xqffi` when its Rust sources
+changed, then pytest through `uv run --no-sync`.
 
 ### Environment variables
 
@@ -169,16 +169,9 @@ send funds this way, so read the marker as a convention, not proof.
 
 ## Common prerequisites
 
-- `uv sync --extra quip` in this repo (installs `substrate-interface` + the
-  `quip-signer` extension). The make targets do it for you. `uv run` keeps the
-  extra, but a plain `uv sync`, including the one in `make deps-py`,
-  `make test-py` and `make repl`, removes it again; re-run
-  `uv sync --extra quip` after any of them, or `SolverQuip` fails with
-  `substrate-interface is not installed`.
-- **Apple Silicon:** `quip-signer` 0.3.0 publishes no macOS wheel, so the first
-  sync after the pin moved builds it from the sdist and needs a local Rust
-  toolchain. Expect minutes, not seconds. Slow here is expected; a failure is
-  not, and almost always means no `cargo` on `PATH`.
+- `uv sync` in this repo (`make deps-py`). The base install carries
+  `substrate-interface` and the `quip-signer` extension, which has wheels for
+  Linux and macOS; the make targets sync for you.
 - A hybrid keystore (sr25519 + FN-DSA-512). The funded test fixture generates
   one on demand; for a manual solve, `load_or_generate_keystore(path)` creates a
   `0600` seed file. A keystore written under the old H3 suite is worthless: the
