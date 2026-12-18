@@ -9,18 +9,17 @@ toolchain. One interface, five backends:
 | D-Wave Advantage QPU | `SolverDWave` | D-Wave Leap cloud | `pip install xquad[dwave]` |
 | CUDA GPU simulated annealing | `SolverGPU(engine="cuda")` | Locally, NVIDIA GPU | `pip install xquad[cuda]` |
 | Metal GPU SA / Gibbs | `SolverGPU(engine="metal")` | Locally, Apple GPU (macOS) | `pip install xquad[metal]` |
-| Quip network (on-chain mempool) | `SolverQuip` | Quip network | `pip install xquad[quip]` |
+| Quip network (on-chain mempool) | `SolverQuip` | Quip network | `pip install xquad` |
 
 ## Install
 
 `xqsa` ships inside the `xquad` distribution, which carries its extras:
 
 ```sh
-pip install xquad               # CPU simulated annealing only
+pip install xquad               # CPU simulated annealing and the Quip network
 pip install xquad[dwave]        # add D-Wave QPU support
 pip install xquad[cuda]         # add CUDA GPU support
 pip install xquad[metal]        # add Metal GPU support
-pip install xquad[quip]         # add Quip network support
 ```
 
 Extras are composable: `pip install "xquad[cuda,dwave]"`. The package imports
